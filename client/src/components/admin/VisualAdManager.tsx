@@ -1,301 +1,169 @@
 "use client";
-import { useState } from "react";
-import { LayoutTemplate, MonitorSmartphone, Search, FileText, Edit2, Trash2, Eye, EyeOff, ChevronLeft, ChevronRight, Layers } from "lucide-react";
-import AdminComposer from "./AdminComposer";
+import { useEffect, useState } from "react";
+import { FileText, LayoutTemplate, Megaphone, MonitorSmartphone, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { deleteArticle, fetchArticles, updateArticle } from "@/lib/api";
+import { pictureOf } from "./nav";
+import { Button, IconButton, LoadError, Loading, PageHeader, card, useAdmin } from "./ui";
 
-interface VisualAdManagerProps {
-  activeAds: any[];
-  onRefresh: () => void;
-  onDeleteAd: (id: string) => void;
-  onToggleStatus: (ad: any) => void;
-}
+type Page = "home" | "article" | "search" | "shorts";
+const PAGES: { id: Page; label: string; Icon: typeof FileText; zones: string[] }[] = [
+  { id: "home", label: "Homepage", Icon: MonitorSmartphone, zones: ["Top Leaderboard", "Homepage Hero", "Home Feed Inject"] },
+  { id: "article", label: "Full Coverage", Icon: FileText, zones: ["Article Inline", "Sidebar Banner", "Full Coverage Pop-up"] },
+  { id: "search", label: "Search Page", Icon: Search, zones: ["Top Leaderboard", "Sidebar Banner"] },
+  { id: "shorts", label: "Shorts Feed", Icon: LayoutTemplate, zones: ["Shorts Vertical Feed"] },
+];
+const ANYWHERE = "Global (Anywhere)";
 
-export default function VisualAdManager({ activeAds, onRefresh, onDeleteAd, onToggleStatus }: VisualAdManagerProps) {
-  const [activeLayout, setActiveLayout] = useState<"home" | "article" | "search" | "shorts">("home");
-  
-  // Modal & Edit State
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedZone, setSelectedZone] = useState<string>("");
-  const [editingAd, setEditingAd] = useState<any>(null);
+const Block = ({ className = "" }: { className?: string }) => <div className={`rounded-md bg-fill-strong ${className}`} />;
+const Lines = () => <div className="space-y-2"><Block className="h-2.5 w-full" /><Block className="h-2.5 w-4/5" /><Block className="h-2.5 w-3/5" /></div>;
 
-  // Triggered when clicking a dashed blue placeholder
-  const handleSlotClick = (zoneName: string) => {
-    setSelectedZone(zoneName);
-    setEditingAd(null); // Ensure it's a blank slate
-    setIsModalOpen(true);
-  };
+type SlotProps = { ads: any[]; zone: string; nth?: number; className?: string; onEdit: (ad: any) => void; onAdd: (zone: string) => void };
 
-  // Triggered when clicking the Edit icon on an existing ad
-  const handleEditClick = (ad: any) => {
-    setSelectedZone(ad.location?.landmark || "");
-    setEditingAd(ad); // Load the existing ad data
-    setIsModalOpen(true);
-  };
-
-  // Smart Ad Slot: Renders the Ad, and turns into a Carousel if there are multiples!
-  const AdSlot = ({ zone, adIndex = 0, className, label }: { zone: string; adIndex?: number; className: string; label?: string }) => {
-    const zoneAds = activeAds.filter((a) => a.location?.landmark === zone);
-    
-    // State to cycle through ads if there are multiples in this specific spot
-    const [localOffset, setLocalOffset] = useState(0);
-
-    // Calculate which ad to show based on the base index + user's carousel clicks
-    let actualIndex = adIndex + localOffset;
-    
-    // Safety check: If they delete an ad and it goes out of bounds, reset the offset
-    if (actualIndex >= zoneAds.length && localOffset > 0) {
-      actualIndex = adIndex; 
-    }
-    
-    const ad = zoneAds[actualIndex];
-
-    const hasNext = actualIndex < zoneAds.length - 1;
-    const hasPrev = localOffset > 0;
-
-    const handleNext = (e: React.MouseEvent) => { e.stopPropagation(); setLocalOffset(p => p + 1); };
-    const handlePrev = (e: React.MouseEvent) => { e.stopPropagation(); setLocalOffset(p => p - 1); };
-
-    if (ad) {
-      const imageUrl = ad.media?.[0]?.type === "youtube-short"
-        ? `https://img.youtube.com/vi/${ad.media?.[0]?.url}/hqdefault.jpg`
-        : ad.media?.[0]?.url || "https://picsum.photos/400/250";
-
-      const isDraft = ad.status === "draft";
-
-      return (
-        <div className={`relative group overflow-hidden shadow-md flex-shrink-0 bg-gray-900 ${className}`}>
-          {/* Grayscale and dim the image if it is a draft */}
-          <img src={imageUrl} alt={ad.headline} className={`w-full h-full object-cover transition-all duration-300 ${isDraft ? 'opacity-40 grayscale-[50%]' : 'opacity-80'}`} />
-          
-          <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 backdrop-blur-sm z-20">
-            
-            {/* Carousel Previous Arrow */}
-            {hasPrev && (
-              <button onClick={handlePrev} className="p-1 sm:p-2 bg-white/20 hover:bg-gray-500 text-white rounded-lg transition-colors shadow-sm" title="Previous Ad in Stack">
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-            )}
-
-            {/* Core Actions */}
-            <button onClick={() => onToggleStatus(ad)} className="p-1 sm:p-2 bg-white/20 hover:bg-amber-500 text-white rounded-lg transition-colors shadow-sm" title={isDraft ? "Publish Ad" : "Hide (Make Draft)"}>
-              {isDraft ? <Eye className="w-3 h-3 sm:w-4 sm:h-4" /> : <EyeOff className="w-3 h-3 sm:w-4 sm:h-4" />}
-            </button>
-            <button onClick={() => handleEditClick(ad)} className="p-1 sm:p-2 bg-white/20 hover:bg-blue-500 text-white rounded-lg transition-colors shadow-sm" title="Edit Ad">
-              <Edit2 className="w-3 h-3 sm:w-4 sm:h-4" />
-            </button>
-            <button onClick={() => onDeleteAd(ad._id)} className="p-1 sm:p-2 bg-white/20 hover:bg-red-600 text-white rounded-lg transition-colors shadow-sm" title="Delete Ad">
-              <Trash2 className="w-3 h-3 sm:w-4 sm:h-4" />
-            </button>
-
-            {/* Carousel Next Arrow */}
-            {hasNext && (
-              <button onClick={handleNext} className="p-1 sm:p-2 bg-white/20 hover:bg-gray-500 text-white rounded-lg transition-colors shadow-sm" title="Next Ad in Stack">
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent p-3 pt-8 z-10 pointer-events-none">
-            <p className="text-white text-[10px] sm:text-xs font-bold truncate leading-tight">{ad.headline}</p>
-          </div>
-          
-          {/* Status Badge: Red for Live, Amber for Draft */}
-          <div className={`absolute top-2 left-2 text-white text-[8px] font-black px-1.5 py-0.5 rounded-[3px] uppercase tracking-widest z-10 pointer-events-none shadow-sm ${isDraft ? 'bg-amber-500' : 'bg-red-600'}`}>
-            {isDraft ? 'Draft' : 'Live'}
-          </div>
-
-          {/* Rotation Layer Badge (Only shows if multiple ads exist in this spot) */}
-          {zoneAds.length > 1 && (
-            <div className="absolute top-2 right-2 bg-blue-600/90 backdrop-blur-sm text-white text-[8px] font-black px-1.5 py-0.5 rounded-[3px] uppercase tracking-widest z-10 pointer-events-none shadow-sm flex items-center gap-1">
-              <Layers className="w-2 h-2" />
-              {actualIndex + 1} OF {zoneAds.length}
-            </div>
-          )}
-        </div>
-      );
-    }
-
-    // Fallback: Show the Dashed "+ Add" Button
+// One ad place on the page picture: shows the ad that is live there, or a button to fill it
+function Slot({ ads, zone, nth = 0, className = "", onEdit, onAdd }: SlotProps) {
+  const here = ads.filter((a) => a.location?.landmark === zone && a.status !== "draft");
+  const ad = here[nth];
+  if (!ad) {
     return (
-      <button
-        onClick={() => handleSlotClick(zone)}
-        className={`border-2 border-dashed border-blue-400 bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/20 dark:hover:bg-blue-900/40 transition-colors flex flex-col items-center justify-center group relative overflow-hidden flex-shrink-0 ${className}`}
-      >
-        <div className="absolute inset-0 bg-blue-400/5 group-hover:bg-blue-400/10 transition-colors" />
-        <span className="text-blue-600 dark:text-blue-400 font-black tracking-widest uppercase text-[10px] md:text-xs group-hover:scale-105 transition-transform z-10 px-2 text-center break-words w-full">
-          + Add {label || `"${zone}"`}
-        </span>
+      <button type="button" onClick={() => onAdd(zone)} aria-label={`Add an ad to ${zone}`} className={`flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-fg/25 px-2 text-center text-xs font-semibold text-fg transition-colors hover:border-brand hover:bg-brand/5 ${className}`}>
+        <Plus className="h-4 w-4 shrink-0 text-accent" /><span className="min-w-0 break-words">{zone}</span>
       </button>
     );
+  }
+  return (
+    <button type="button" onClick={() => onEdit(ad)} aria-label={`Edit ${ad.headline} in ${zone}`} className={`group relative min-h-11 w-full overflow-hidden rounded-xl bg-[#1d1d1f] text-left ${className}`}>
+      {pictureOf(ad) && <img src={pictureOf(ad)} alt="" className="absolute inset-0 h-full w-full object-cover opacity-75 transition-opacity group-hover:opacity-60" />}
+      <span className="absolute inset-x-0 bottom-0 truncate bg-black/65 px-3 py-1 text-xs font-semibold text-white">{ad.headline}</span>
+    </button>
+  );
+}
+
+export default function VisualAdManager({ onEdit, onAdd }: { onEdit: (ad: any) => void; onAdd: (zone?: string) => void }) {
+  const { toast, ask } = useAdmin();
+  const [ads, setAds] = useState<any[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [page, setPage] = useState<Page>("home");
+
+  const load = () => {
+    setFailed(false);
+    fetchArticles("Advertisement", "", 1, 200, "all", "All Places", undefined, undefined, true).then((d) => setAds(d.articles || [])).catch(() => setFailed(true));
+  };
+  useEffect(load, []);
+
+  const toggle = async (ad: any) => {
+    const status = ad.status === "draft" ? "published" : "draft";
+    setAds((l) => l!.map((a) => (a._id === ad._id ? { ...a, status } : a)));
+    try {
+      await updateArticle(ad._id, { status } as any);
+      toast(status === "draft" ? `${ad.headline} is off the site` : `${ad.headline} is live`);
+    } catch (err: any) {
+      toast(err.message, { bad: true });
+      load();
+    }
+  };
+  const remove = async (ad: any) => {
+    if (!(await ask({ title: "Delete this ad?", note: `“${ad.headline}” will be gone for good. To only take it off the site, turn off its switch.`, yes: "Delete", no: "Keep it" }))) return;
+    try {
+      await deleteArticle(ad._id);
+      setAds((l) => l!.filter((a) => a._id !== ad._id));
+      toast("Ad deleted");
+    } catch (err: any) {
+      toast(err.message, { bad: true });
+    }
   };
 
+  const slot = (zone: string, className: string, nth = 0) => <Slot ads={ads!} zone={zone} nth={nth} className={className} onEdit={onEdit} onAdd={onAdd} />;
+  const known = new Set(PAGES.flatMap((p) => p.zones));
+  const groups = [
+    ...PAGES.find((p) => p.id === page)!.zones.map((zone) => ({ zone, list: (ads || []).filter((a) => a.location?.landmark === zone) })),
+    { zone: ANYWHERE, list: (ads || []).filter((a) => !known.has(a.location?.landmark)) },
+  ];
+  const live = (ads || []).filter((a) => a.status !== "draft").length;
+
   return (
-    <div className="w-full flex flex-col xl:flex-row gap-8 relative">
-      
-      {/* ================= LEFT MENU: Layout Selector ================= */}
-      <div className="w-full xl:w-64 shrink-0 space-y-2">
-        <h3 className="text-xs font-black uppercase tracking-widest text-gray-500 mb-4">Select Page Layout</h3>
-        <button onClick={() => setActiveLayout("home")} className={`w-full flex items-center gap-3 p-3 rounded-xl font-bold transition-all ${activeLayout === "home" ? "bg-red-50 text-red-600 dark:bg-red-500/10" : "text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5"}`}><MonitorSmartphone className="w-5 h-5" /> Homepage</button>
-        <button onClick={() => setActiveLayout("article")} className={`w-full flex items-center gap-3 p-3 rounded-xl font-bold transition-all ${activeLayout === "article" ? "bg-red-50 text-red-600 dark:bg-red-500/10" : "text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5"}`}><FileText className="w-5 h-5" /> Full Coverage</button>
-        <button onClick={() => setActiveLayout("search")} className={`w-full flex items-center gap-3 p-3 rounded-xl font-bold transition-all ${activeLayout === "search" ? "bg-red-50 text-red-600 dark:bg-red-500/10" : "text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5"}`}><Search className="w-5 h-5" /> Search Page</button>
-        <button onClick={() => setActiveLayout("shorts")} className={`w-full flex items-center gap-3 p-3 rounded-xl font-bold transition-all ${activeLayout === "shorts" ? "bg-red-50 text-red-600 dark:bg-red-500/10" : "text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5"}`}><LayoutTemplate className="w-5 h-5" /> Shorts Feed</button>
+    <>
+      <PageHeader title="Ads Manager" note={ads ? `${live} live, ${ads.length - live} switched off` : "See and change what runs on each page."}>
+        <Button kind="primary" icon={<Plus className="h-4 w-4" />} onClick={() => onAdd()} className="w-full sm:w-auto">Add Ad</Button>
+      </PageHeader>
+
+      <div role="group" aria-label="Page" className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {PAGES.map(({ id, label, Icon, zones }) => {
+          const on = page === id;
+          const count = (ads || []).filter((a) => zones.includes(a.location?.landmark) && a.status !== "draft").length;
+          return (
+            <button key={id} type="button" aria-pressed={on} onClick={() => setPage(id)} className={`flex min-h-14 items-center gap-3 rounded-2xl border px-4 text-left text-[15px] font-semibold transition duration-240 active:scale-[0.98] ${on ? "border-transparent bg-[#161618] text-white shadow-float dark:bg-[#f5f5f7] dark:text-[#1d1d1f]" : "border-line bg-tile text-fg hover:border-fg/25"}`}>
+              <Icon className={`h-5 w-5 shrink-0 ${on ? "text-[#ff5247] dark:text-[#d6000e]" : "text-fg2"}`} />
+              <span className="min-w-0 flex-1">{label}</span>
+              {ads && <span className={`text-sm font-medium tabular-nums ${on ? "opacity-80" : "text-fg2"}`}>{count}</span>}
+            </button>
+          );
+        })}
       </div>
 
-      {/* ================= RIGHT AREA: The Visual Blueprint ================= */}
-      <div className="flex-1 bg-gray-100 dark:bg-[#111] border border-gray-200 dark:border-white/10 rounded-3xl p-4 lg:p-8 flex items-center justify-center min-h-[600px] overflow-hidden relative">
-        
-        {/* HOMEPAGE BLUEPRINT */}
-        {activeLayout === "home" && (
-          <div className="w-full max-w-2xl bg-white dark:bg-[#1a1a1a] rounded-xl shadow-xl overflow-hidden border border-gray-200 dark:border-white/5 animate-in fade-in zoom-in duration-300">
-            <AdSlot zone="Top Leaderboard" label="Top Leaderboard" className="w-full h-14 border-x-0 border-t-0 bg-blue-50/50 rounded-none" />
-            <div className="h-12 border-b border-gray-100 dark:border-white/5 flex items-center justify-between px-4 sm:px-6">
-              <div className="flex items-center gap-2"><div className="w-4 h-4 bg-red-600 rounded-sm" /><div className="w-20 h-3 bg-gray-800 dark:bg-white/80 rounded-sm" /></div>
-              <div className="flex gap-2 sm:gap-3"><div className="w-6 sm:w-8 h-2 bg-gray-200 dark:bg-white/10 rounded-full" /><div className="w-6 sm:w-8 h-2 bg-gray-200 dark:bg-white/10 rounded-full" /><div className="w-6 sm:w-8 h-2 bg-gray-200 dark:bg-white/10 rounded-full" /></div>
-            </div>
-            <div className="p-4 sm:p-6 space-y-6 max-h-[450px] overflow-y-auto overflow-x-hidden custom-scrollbar">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="col-span-1 sm:col-span-2 border border-gray-100 dark:border-white/5 rounded-2xl p-3 shadow-sm bg-white dark:bg-white/[0.02]">
-                  <div className="w-full h-32 sm:h-40 bg-gray-200 dark:bg-white/10 rounded-xl mb-4" />
-                  <div className="w-16 h-2 bg-red-600 rounded-full mb-3" /><div className="w-3/4 h-4 bg-gray-800 dark:bg-white/80 rounded-sm mb-2" /><div className="w-1/2 h-4 bg-gray-800 dark:bg-white/80 rounded-sm mb-4" /><div className="w-24 h-2 bg-gray-300 dark:bg-white/20 rounded-sm" />
-                </div>
-                <div className="col-span-1 flex flex-col gap-4">
-                  <div className="flex-1 border border-gray-100 dark:border-white/5 rounded-2xl p-2 flex gap-3 shadow-sm bg-white dark:bg-white/[0.02]"><div className="w-12 h-12 bg-gray-200 dark:bg-white/10 rounded-lg shrink-0" /><div className="space-y-2 flex-1 pt-1"><div className="w-8 h-1.5 bg-red-600 rounded-full" /><div className="w-full h-2 bg-gray-800 dark:bg-white/80 rounded-sm" /><div className="w-2/3 h-2 bg-gray-800 dark:bg-white/80 rounded-sm" /></div></div>
-                  <div className="flex-1 border border-gray-100 dark:border-white/5 rounded-2xl p-2 flex gap-3 shadow-sm bg-white dark:bg-white/[0.02]"><div className="w-12 h-12 bg-gray-200 dark:bg-white/10 rounded-lg shrink-0" /><div className="space-y-2 flex-1 pt-1"><div className="w-8 h-1.5 bg-red-600 rounded-full" /><div className="w-full h-2 bg-gray-800 dark:bg-white/80 rounded-sm" /><div className="w-4/5 h-2 bg-gray-800 dark:bg-white/80 rounded-sm" /></div></div>
+      {failed ? <LoadError what="Your ads" onRetry={load} /> : !ads ? <Loading rows={5} label="Loading ads" /> : (
+        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div key={page} className={`view-in overflow-hidden p-4 sm:p-6 xl:sticky xl:top-10 ${card}`}>
+            <p className="mb-4 text-sm text-fg2">Press a slot to fill it or change its ad.</p>
+            {page === "home" && (
+              <div className="space-y-4">
+                {slot("Top Leaderboard", "h-14")}
+                <div className="grid grid-cols-3 gap-4"><div className="col-span-2 space-y-3"><Block className="h-32" /><Lines /></div><div className="space-y-4"><Block className="h-20" /><Block className="h-20" /></div></div>
+                <div className="grid grid-cols-2 gap-4">{slot("Homepage Hero", "h-24")}{slot("Homepage Hero", "h-24", 1)}</div>
+                <div className="grid grid-cols-3 gap-4">
+                  <div className="space-y-4"><Lines />{slot("Home Feed Inject", "h-28")}</div>
+                  <div className="space-y-4">{slot("Home Feed Inject", "h-28", 1)}<Lines /></div>
+                  <div className="space-y-4"><Lines />{slot("Home Feed Inject", "h-28", 2)}</div>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <AdSlot zone="Homepage Hero" adIndex={0} label="Local Business" className="w-full h-20 sm:h-24 rounded-2xl" />
-                <AdSlot zone="Homepage Hero" adIndex={1} label="Premium Sponsor" className="w-full h-20 sm:h-24 rounded-2xl" />
+            )}
+            {page === "article" && (
+              <div className="grid grid-cols-3 gap-4">
+                <div className="col-span-2 space-y-4"><Block className="h-6 w-5/6" /><Block className="h-36" /><Lines />{slot("Article Inline", "h-24")}<Lines /></div>
+                <div className="space-y-4">{slot("Sidebar Banner", "h-56")}<div><p className="mb-2 text-xs font-semibold text-fg2">Pop-up</p>{slot("Full Coverage Pop-up", "h-28")}</div></div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 pb-4">
-                <div className="flex flex-col gap-4">
-                  <div className="border border-gray-100 dark:border-white/5 rounded-2xl p-3 shadow-sm bg-white dark:bg-white/[0.02]"><div className="w-12 h-1.5 bg-red-600 rounded-full mb-3" /><div className="w-full h-3 bg-gray-800 dark:bg-white/80 rounded-sm mb-2" /><div className="w-2/3 h-3 bg-gray-800 dark:bg-white/80 rounded-sm mb-4" /><div className="w-full h-24 bg-gray-200 dark:bg-white/10 rounded-xl" /></div>
-                  <AdSlot zone="Home Feed Inject" adIndex={0} label="In-Grid Ad" className="w-full h-32 rounded-2xl" />
-                  <div className="border border-gray-100 dark:border-white/5 rounded-2xl p-3 shadow-sm bg-white dark:bg-white/[0.02]"><div className="w-16 h-1.5 bg-red-600 rounded-full mb-3" /><div className="w-full h-3 bg-gray-800 dark:bg-white/80 rounded-sm mb-2" /><div className="w-3/4 h-3 bg-gray-800 dark:bg-white/80 rounded-sm mb-4" /></div>
-                </div>
-                <div className="flex flex-col gap-4">
-                  <div className="border border-gray-100 dark:border-white/5 rounded-2xl p-3 shadow-sm bg-white dark:bg-white/[0.02]"><div className="w-10 h-1.5 bg-red-600 rounded-full mb-3" /><div className="w-11/12 h-3 bg-gray-800 dark:bg-white/80 rounded-sm mb-2" /><div className="w-1/2 h-3 bg-gray-800 dark:bg-white/80 rounded-sm mb-4" /></div>
-                  <div className="border border-gray-100 dark:border-white/5 rounded-2xl p-3 shadow-sm bg-white dark:bg-white/[0.02]"><div className="w-14 h-1.5 bg-red-600 rounded-full mb-3" /><div className="w-full h-3 bg-gray-800 dark:bg-white/80 rounded-sm mb-2" /><div className="w-5/6 h-3 bg-gray-800 dark:bg-white/80 rounded-sm mb-4" /><div className="w-full h-20 bg-gray-200 dark:bg-white/10 rounded-xl" /></div>
-                  <AdSlot zone="Home Feed Inject" adIndex={1} label="In-Grid Ad" className="w-full h-32 rounded-2xl" />
-                </div>
-                <div className="hidden md:flex flex-col gap-4">
-                  <AdSlot zone="Home Feed Inject" adIndex={2} label="In-Grid Ad" className="w-full h-32 rounded-2xl" />
-                  <div className="border border-gray-100 dark:border-white/5 rounded-2xl p-3 shadow-sm bg-white dark:bg-white/[0.02]"><div className="w-full h-32 bg-gray-200 dark:bg-white/10 rounded-xl mb-4" /><div className="w-12 h-1.5 bg-red-600 rounded-full mb-3" /><div className="w-full h-3 bg-gray-800 dark:bg-white/80 rounded-sm mb-2" /><div className="w-2/3 h-3 bg-gray-800 dark:bg-white/80 rounded-sm" /></div>
-                  <div className="border border-gray-100 dark:border-white/5 rounded-2xl p-3 shadow-sm bg-white dark:bg-white/[0.02]"><div className="w-10 h-1.5 bg-red-600 rounded-full mb-3" /><div className="w-full h-3 bg-gray-800 dark:bg-white/80 rounded-sm mb-2" /></div>
-                </div>
+            )}
+            {page === "search" && (
+              <div className="space-y-4">
+                <Block className="mx-auto h-11 w-2/3 !rounded-full" />{slot("Top Leaderboard", "h-14")}
+                <div className="grid grid-cols-4 gap-4">{slot("Sidebar Banner", "h-48")}<div className="col-span-2 space-y-4"><Block className="h-20" /><Block className="h-20" /></div>{slot("Sidebar Banner", "h-48", 1)}</div>
               </div>
-            </div>
+            )}
+            {page === "shorts" && <div className="mx-auto w-56 rounded-[32px] bg-[#161618] p-4 text-white [&_button]:!border-white/40 [&_button_span]:text-white">{slot("Shorts Vertical Feed", "h-80")}<div className="mt-4 h-2.5 w-3/4 rounded-full bg-white/25" /></div>}
           </div>
-        )}
 
-        {/* ARTICLE BLUEPRINT */}
-        {activeLayout === "article" && (
-          // ⚡ ADDED 'relative' to this wrapper so the modal overlay positions correctly inside it!
-          <div className="w-full max-w-3xl bg-white dark:bg-[#1a1a1a] rounded-xl shadow-xl overflow-hidden border border-gray-200 dark:border-white/5 flex flex-col md:flex-row relative animate-in fade-in zoom-in duration-300">
-            
-            {/* The Main Content Skeleton */}
-            <div className="flex-1 p-4 sm:p-6 space-y-6">
-              <div className="space-y-3"><div className="w-16 h-4 bg-red-100 dark:bg-red-900/30 rounded" /><div className="w-5/6 h-6 sm:h-8 bg-gray-200 dark:bg-white/10 rounded-md" /><div className="w-3/4 h-6 sm:h-8 bg-gray-200 dark:bg-white/10 rounded-md" /></div>
-              <div className="w-full h-32 sm:h-48 bg-gray-100 dark:bg-white/5 rounded-xl" />
-              <div className="space-y-3"><div className="w-full h-2 sm:h-3 bg-gray-100 dark:bg-white/5 rounded-full" /><div className="w-full h-2 sm:h-3 bg-gray-100 dark:bg-white/5 rounded-full" /><div className="w-4/5 h-2 sm:h-3 bg-gray-100 dark:bg-white/5 rounded-full" /></div>
-              
-              <AdSlot zone="Article Inline" className="w-full h-24 sm:h-28 rounded-lg" />
-              
-              <div className="space-y-3"><div className="w-full h-2 sm:h-3 bg-gray-100 dark:bg-white/5 rounded-full" /><div className="w-11/12 h-2 sm:h-3 bg-gray-100 dark:bg-white/5 rounded-full" /></div>
-            </div>
-            
-            {/* The Sidebar Skeleton */}
-            <div className="w-full md:w-56 bg-gray-50 dark:bg-black/20 border-l border-gray-100 dark:border-white/5 p-4 sm:p-6 hidden md:block">
-              <AdSlot zone="Sidebar Banner" className="w-full h-[300px] sm:h-[400px] rounded-xl" />
-            </div>
-
-            {/* ⚡ NEW: THE POP-UP SIMULATOR OVERLAY */}
-            {/* Notice pointer-events-none on the wrapper so you can still click the Inline and Sidebar ads "through" it */}
-            <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none p-4">
-              <div className="w-full max-w-sm bg-white/90 dark:bg-black/80 backdrop-blur-md border border-gray-200 dark:border-white/20 shadow-2xl rounded-2xl p-4 pointer-events-auto flex flex-col items-center animate-pulse">
-                
-                {/* Simulated Modal Header */}
-                <div className="w-full flex justify-between items-center mb-3 px-1">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/30 px-2 py-1 rounded">
-                    Session Pop-up Layer
-                  </span>
-                  <div className="w-5 h-5 rounded-full bg-gray-200 dark:bg-white/10 flex items-center justify-center">
-                    <span className="text-[8px] font-bold text-gray-500">X</span>
-                  </div>
+          <div className="space-y-6">
+            {groups.map(({ zone, list }) => (zone === ANYWHERE && !list.length ? null : (
+              <section key={zone} aria-label={zone}>
+                <div className="mb-2 flex min-h-11 items-center justify-between gap-3">
+                  <h2 className="text-lg font-bold text-fg">{zone === ANYWHERE ? "Any page" : zone}</h2>
+                  <Button kind="plain" icon={<Plus className="h-4 w-4 text-accent" />} aria-label={`Add an ad to ${zone}`} onClick={() => onAdd(zone)}>Add</Button>
                 </div>
-
-                {/* The Actual Ad Slot */}
-                <AdSlot 
-                  zone="Full Coverage Pop-up" 
-                  label="Pop-up Image" 
-                  className="w-full h-40 sm:h-48 rounded-xl shadow-inner" 
-                />
-              </div>
-            </div>
-
-          </div>
-        )}
-
-        {/* SEARCH BLUEPRINT */}
-        {activeLayout === "search" && (
-          <div className="w-full max-w-3xl bg-white dark:bg-[#1a1a1a] rounded-xl shadow-xl overflow-hidden border border-gray-200 dark:border-white/5 flex flex-col animate-in fade-in zoom-in duration-300">
-            <div className="h-16 border-b border-gray-100 dark:border-white/5 flex items-center justify-center p-4">
-              <div className="w-1/2 h-10 border border-gray-200 dark:border-white/10 rounded-full flex items-center px-4"><Search className="w-4 h-4 text-gray-300" /></div>
-            </div>
-            <div className="flex p-4 sm:p-6 gap-4 sm:gap-6 h-[400px] sm:h-[500px]">
-              <div className="w-32 sm:w-48 shrink-0 hidden md:block">
-                <AdSlot zone="Sidebar Banner" adIndex={0} label="Left Sidebar" className="w-full h-48 sm:h-64 rounded-xl" />
-              </div>
-              <div className="flex-1 space-y-4 overflow-hidden">
-                <AdSlot zone="Top Leaderboard" adIndex={0} className="w-full h-16 sm:h-20 rounded-lg shrink-0" />
-                <div className="w-full h-20 sm:h-24 bg-gray-100 dark:bg-white/5 rounded-lg" />
-                <div className="w-full h-20 sm:h-24 bg-gray-100 dark:bg-white/5 rounded-lg" />
-              </div>
-              <div className="w-32 sm:w-48 shrink-0 hidden sm:block">
-                <AdSlot zone="Sidebar Banner" adIndex={1} label="Right Sidebar" className="w-full h-64 sm:h-80 rounded-xl" />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* SHORTS BLUEPRINT */}
-        {activeLayout === "shorts" && (
-          <div className="w-[280px] sm:w-[300px] h-[500px] sm:h-[550px] bg-black rounded-[2rem] shadow-2xl border-8 border-gray-800 dark:border-gray-700 flex flex-col overflow-hidden relative animate-in fade-in zoom-in duration-300">
-            <div className="absolute top-0 inset-x-0 h-6 flex justify-center z-20"><div className="w-24 h-4 bg-gray-800 dark:bg-gray-700 rounded-b-xl" /></div>
-            <div className="flex-1 bg-gradient-to-b from-gray-800 to-black p-4 flex flex-col justify-end pb-8">
-              <div className="flex justify-between items-end">
-                <div className="space-y-3"><div className="w-10 h-10 bg-white/20 rounded-full" /><div className="w-32 h-2 bg-white/40 rounded-full" /><div className="w-48 h-2 bg-white/20 rounded-full" /></div>
-                <div className="space-y-4 flex flex-col items-center"><div className="w-8 h-8 bg-white/10 rounded-full" /><div className="w-8 h-8 bg-white/10 rounded-full" /><div className="w-8 h-8 bg-white/10 rounded-full" /></div>
-              </div>
-            </div>
-            <div className="absolute inset-0 flex items-center justify-center p-6 z-10 backdrop-blur-sm bg-black/40">
-              <AdSlot zone="Shorts Vertical Feed" label="Vertical Interstitial" className="w-full h-3/4 rounded-2xl shadow-2xl" />
-            </div>
-          </div>
-        )}
-
-      </div>
-
-      {/* ================= MODAL OVERLAY ================= */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-4xl my-auto animate-in fade-in slide-in-from-bottom-10 duration-300" onClick={(e) => e.stopPropagation()}>
-            <AdminComposer
-              defaultMode="ad"
-              editingId={editingAd ? editingAd._id : null}
-              initialShortUrl={editingAd && editingAd.media?.[0]?.type === 'youtube-short' ? `https://youtube.com/shorts/${editingAd.media[0].url}` : ""}
-              initialData={editingAd || {
-                headline: "", body: "Sponsored Advertisement", isBreaking: false, category: "Advertisement", location: { ward: "All Places", landmark: selectedZone }, status: "published", externalLink: "", media: []
-              }}
-              onCancel={() => setIsModalOpen(false)}
-              onSuccess={() => {
-                setIsModalOpen(false);
-                onRefresh();
-              }}
-            />
+                <ul className={`divide-y divide-line ${card}`}>
+                  {list.map((ad) => {
+                    const on = ad.status !== "draft";
+                    return (
+                      <li key={ad._id} className="flex flex-wrap items-center gap-x-1 gap-y-1 p-3">
+                        <span className="grid h-12 w-16 shrink-0 place-items-center overflow-hidden rounded-lg bg-fill text-fg2">
+                          {pictureOf(ad) ? <img src={pictureOf(ad)} alt="" className={`h-full w-full object-cover ${on ? "" : "opacity-50"}`} /> : <Megaphone className="h-5 w-5" />}
+                        </span>
+                        <span className="min-w-0 flex-1 basis-28 px-2"><span className="block truncate text-[15px] font-semibold text-fg">{ad.headline}</span><span className="block text-sm text-fg2">{on ? "Live" : "Off"}</span></span>
+                        <span className="ml-auto flex items-center">
+                          <button type="button" role="switch" aria-checked={on} aria-label={`Show ${ad.headline} on the site`} onClick={() => toggle(ad)} className="grid h-11 place-items-center rounded-full px-2">
+                            <span aria-hidden="true" className={`relative block h-[26px] w-[44px] rounded-full transition-colors duration-240 ${on ? "bg-brand" : "bg-fg/40"}`}><span className={`absolute left-[3px] top-[3px] h-5 w-5 rounded-full bg-white shadow-control transition-[translate] duration-240 ease-swift ${on ? "translate-x-[18px]" : ""}`} /></span>
+                          </button>
+                          <IconButton label={`Edit ${ad.headline}`} onClick={() => onEdit(ad)}><Pencil className="h-[18px] w-[18px]" /></IconButton>
+                          <IconButton danger label={`Delete ${ad.headline}`} onClick={() => remove(ad)}><Trash2 className="h-[18px] w-[18px]" /></IconButton>
+                        </span>
+                      </li>
+                    );
+                  })}
+                  {!list.length && <li className="p-4 text-[15px] text-fg2">No ads in this slot</li>}
+                </ul>
+              </section>
+            )))}
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

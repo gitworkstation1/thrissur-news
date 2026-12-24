@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const AppSettings = require('../models/AppSettings');
+const requireAdmin = require('../middleware/requireAdmin');
 
 // GET: Fetch the universal app settings
 router.get('/', async (req, res) => {
@@ -22,7 +23,7 @@ router.get('/', async (req, res) => {
 });
 
 // PUT: Update the universal app settings
-router.put('/', async (req, res) => {
+router.put('/', requireAdmin, async (req, res) => {
   try {
     const { tickerSpeed } = req.body;
 
@@ -42,4 +43,4 @@ router.put('/', async (req, res) => {
   }
 });
 
-module.exports = router;
+module.exports = router;

@@ -1,6 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import Segmented from "@/components/admin/Segmented";
+import Select from "@/components/admin/Select";
+import Switch from "@/components/admin/Switch";
+import { Button, PageHeader } from "@/components/admin/ui";
+import { field, label } from "@/components/admin/field";
+import { useState, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import {
   AlertCircle,
@@ -9,7 +14,7 @@ import {
   EyeOff,
   Plus,
   Trash2,
-  UserCircle,
+  ImagePlus,
 } from "lucide-react";
 import {
   createArticle,
@@ -24,8 +29,8 @@ import ImageCropperModal from "@/components/ui/ImageCropperModal";
 const RichTextEditor = dynamic(() => import("@/components/ui/RichTextEditor"), {
   ssr: false,
   loading: () => (
-    <div className="w-full h-64 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl animate-pulse flex items-center justify-center text-xs text-gray-400">
-      Loading story workspace...
+    <div className="w-full h-80 bg-fill rounded-2xl skeleton-pulse flex items-center justify-center text-sm text-fg2">
+      Loading the editor
     </div>
   ),
 });
@@ -47,13 +52,15 @@ interface AdminComposerProps {
   defaultMode: "news" | "shorts" | "ad" | "obituary";
   initialShortUrl: string;
   onCancel: () => void;
-  onSuccess: () => void;
+  onSuccess: (message: string) => void;
+  onUnsaved?: (on: boolean) => void;
 }
 
 interface MediaItem {
   file: File | null;
   url: string;
   credit: string;
+  caption?: string;
 }
 
 export default function AdminComposer({
@@ -63,6 +70,7 @@ export default function AdminComposer({
   initialShortUrl,
   onCancel,
   onSuccess,
+  onUnsaved,
 }: AdminComposerProps) {
   const [formData, setFormData] = useState(initialData);
   const [editorMode, setEditorMode] = useState<
@@ -135,6 +143,7 @@ export default function AdminComposer({
           file: null,
           url: img.url,
           credit: img.credit || "",
+          caption: img.caption || "",
         })),
       );
     } else {
@@ -254,6 +263,7 @@ export default function AdminComposer({
           file: null,
           url: img.url,
           credit: img.credit || "",
+          caption: img.caption || "",
         })),
       );
     } else {
@@ -303,19 +313,11 @@ export default function AdminComposer({
     setMediaList(newList);
   };
 
-  const handleFileSelectForCrop = (
-    index: number,
-    e: React.ChangeEvent<HTMLInputElement>,
-  ) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        setCroppingImage({ src: reader.result as string, index });
-      };
-      reader.readAsDataURL(file);
-    }
-    e.target.value = "";
+  const openCropper = (index: number, file?: File) => {
+    if (!file?.type.startsWith("image/")) return;
+    const reader = new FileReader();
+    reader.onload = () => setCroppingImage({ src: reader.result as string, index });
+    reader.readAsDataURL(file);
   };
 
   const addMediaSlot = () =>
@@ -358,7 +360,7 @@ export default function AdminComposer({
         );
       }
 
-      let finalMedia: { type: string; url: string; credit?: string }[] = [];
+      let finalMedia: { type: string; url: string; credit?: string; caption?: string }[] = [];
       let finalCredits = { ...articlePayload.credits };
 
       if (creditFiles.reporter) {
@@ -404,7 +406,7 @@ export default function AdminComposer({
         if (shortUrl) {
           const youtubeId = shortUrl.split("/").pop()?.split("?")[0];
           if (youtubeId)
-            finalMedia.push({ type: "youtube-short", url: youtubeId });
+            finalMedia.push({ type: "youtube-short", url: `https://www.youtube.com/shorts/${youtubeId}` });
         } else if (mediaList[0]?.file) {
           const imageUrl = await uploadImage(
             mediaList[0].file,
@@ -441,12 +443,14 @@ export default function AdminComposer({
               type: "image",
               url: imageUrl,
               credit: item.credit,
+              caption: item.caption?.trim() || "",
             });
           } else if (item.url) {
             finalMedia.push({
               type: "image",
               url: item.url,
               credit: item.credit,
+              caption: item.caption?.trim() || "",
             });
           }
         }
@@ -459,700 +463,347 @@ export default function AdminComposer({
         await createArticle(articlePayload);
       }
 
-      onSuccess();
+      onSuccess(
+        formData.status === "draft" ? "Draft saved" : editingId ? "Changes are live" : editorMode === "ad" ? "Ad is live" : "Published to the live feed",
+      );
     } catch (err: any) {
-      setError(err.message || "Failed to save content");
+      setError(
+        err.message || "Failed to save content",
+      );
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  // Tells the dashboard when there is something to lose
+  const snapshot = JSON.stringify([formData, shortUrl, mediaList.map((m) => [m.url, m.caption || "", m.file?.name])]);
+  const [clean, setClean] = useState<string | null>(null);
+  const newest = useRef(snapshot);
+  newest.current = snapshot;
+  useEffect(() => {
+    const timer = setTimeout(() => setClean(newest.current), 60); // once the form has filled itself in
+    return () => clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (clean !== null) onUnsaved?.(snapshot !== clean);
+  }, [snapshot, clean, onUnsaved]);
+
+  const setField = (name: string, value: any) =>
+    handleChange({ target: { name, value, type: "text" } } as any);
+
+  const setCredit = (role: "reporter" | "photographer", credit: any) => {
+    setFormData((prev: any) => ({
+      ...prev,
+      credits: { ...prev.credits, [role]: { ...prev.credits?.[role], ...credit } },
+    }));
+  };
+
+  const isDraft = formData.status === "draft";
+  const isStory = editorMode === "news" || editorMode === "obituary";
+  const publishLabel = isDraft
+    ? editingId ? "Update Draft" : "Save as Draft"
+    : editingId ? "Update Live Content" : "Publish to Live Feed";
+
   return (
-    <div className="max-w-4xl mx-auto">
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <h1 className="text-2xl font-black text-gray-900 dark:text-white tracking-tight">
-            {editingId ? "Edit Content" : "Compose Content"}
-          </h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Draft, format, and publish to your feeds.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-5 py-2.5 text-sm font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10 rounded-xl transition-colors border border-gray-200 dark:border-white/10 bg-white dark:bg-[#111]"
-        >
-          Cancel
-        </button>
-      </div>
+    <div className="view-in max-w-4xl mx-auto">
+      <PageHeader
+        inline
+        title={`${editingId ? "Edit" : editorMode === "ad" ? "Add" : "Compose"} ${editorMode === "ad" ? "Ad" : editorMode === "obituary" ? "Obituary" : editorMode === "shorts" ? "Short" : "Story"}`}
+        note={editorMode === "ad" ? "Choose a slot, add the link and the picture." : "Draft, format, and publish to your feeds."}
+      >
+        <Button onClick={onCancel}>Cancel</Button>
+      </PageHeader>
 
-      <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-gray-800 rounded-2xl shadow-sm p-6 md:p-8">
-        <form onSubmit={handleSubmit} className="space-y-6">
-          {!editingId && defaultMode !== "ad" && defaultMode !== "obituary" && (
-            <div className="flex bg-gray-100 dark:bg-white/5 p-1 rounded-xl w-full">
-              <button
-                type="button"
-                onClick={() => setEditorMode("news")}
-                className={`flex-1 px-4 py-2 text-sm font-bold rounded-lg transition-all ${editorMode === "news" ? "bg-white dark:bg-[#1e293b] text-gray-900 dark:text-white shadow-sm" : "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white"}`}
-              >
-                Written Article
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditorMode("shorts")}
-                className={`flex-1 px-4 py-2 text-sm font-bold rounded-lg transition-all ${editorMode === "shorts" ? "bg-red-600 text-white shadow-sm" : "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white"}`}
-              >
-                YouTube Short
-              </button>
-            </div>
-          )}
-
-          {error && (
-            <div className="p-4 bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 rounded-xl border border-red-100 dark:border-red-500/20 text-sm font-medium flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <div className="flex bg-gray-100 dark:bg-white/5 p-1 rounded-xl w-full sm:w-max border border-gray-200 dark:border-white/5">
-            <button
-              type="button"
-              onClick={() => setFormData({ ...formData, status: "published" })}
-              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg transition-all ${formData.status === "published" ? "bg-white dark:bg-[#1e293b] text-gray-900 dark:text-white shadow-sm" : "text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"}`}
-            >
-              <Globe className="w-4 h-4" /> Published
-            </button>
-            <button
-              type="button"
-              onClick={() => setFormData({ ...formData, status: "draft" })}
-              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg transition-all ${formData.status === "draft" ? "bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 shadow-sm" : "text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"}`}
-            >
-              <EyeOff className="w-4 h-4" /> Draft
-            </button>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-              {editorMode === "shorts"
-                ? "Short Title"
-                : editorMode === "ad"
-                  ? "Ad Title / Campaign Name"
-                  : editorMode === "obituary"
-                    ? "Name of Deceased"
-                    : "Headline"}
-            </label>
-            <input
-              type="text"
-              name="headline"
-              required
-              value={formData.headline}
-              onChange={handleChange}
-              className="w-full p-3 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl focus:ring-2 focus:ring-red-600 outline-none text-sm"
-              placeholder={
-                editorMode === "shorts"
-                  ? "Catchy video title..."
-                  : editorMode === "ad"
-                    ? "e.g., Summer Sale Promo..."
-                    : editorMode === "obituary"
-                      ? "e.g., John Doe (85), beloved father..."
-                      : "e.g., Thrissur Pooram preparations begin..."
-              }
-            />
-          </div>
-
-          {editorMode === "shorts" ? (
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-                YouTube Shorts Link
-              </label>
-              <input
-                type="url"
-                required
-                value={shortUrl}
-                onChange={(e) => setShortUrl(e.target.value)}
-                className="w-full p-3 bg-white border border-gray-200 rounded-xl outline-none text-sm"
-                placeholder="https://www.youtube.com/shorts/..."
+      <div className="bg-tile border border-line rounded-2xl">
+        <form onSubmit={handleSubmit}>
+          <div className="space-y-6 p-4 sm:p-8">
+            <div className="space-y-3">
+              {!editingId && defaultMode !== "ad" && defaultMode !== "obituary" && (
+                <Segmented
+                  label="Type of post"
+                  className="w-full [&>button]:!flex-1"
+                  value={editorMode === "shorts" ? "shorts" : "news"}
+                  onChange={(mode) => setEditorMode(mode)}
+                  options={[{ value: "news", label: "Written Article" }, { value: "shorts", label: "YouTube Short" }]}
+                />
+              )}
+              <Segmented
+                label="Status"
+                className="w-full sm:w-max"
+                value={isDraft ? "draft" : "published"}
+                onChange={(status) => setFormData({ ...formData, status })}
+                options={[
+                  { value: "published", label: "Published", icon: <Globe className="w-4 h-4" /> },
+                  { value: "draft", label: "Draft", icon: <EyeOff className="w-4 h-4" /> },
+                ]}
               />
             </div>
-          ) : editorMode === "ad" ? (
-            <>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+            <div>
+              <label htmlFor="c-headline" className={label}>
+                {editorMode === "shorts"
+                  ? "Short Title"
+                  : editorMode === "ad"
+                    ? "Ad Title / Campaign Name"
+                    : editorMode === "obituary"
+                      ? "Name of Deceased"
+                      : "Headline"}
+              </label>
+              <input
+                id="c-headline"
+                type="text"
+                name="headline"
+                required
+                value={formData.headline}
+                onChange={handleChange}
+                className={`${field} !h-14 !text-lg font-semibold placeholder:font-normal`}
+                placeholder={
+                  editorMode === "shorts"
+                    ? "Catchy video title"
+                    : editorMode === "ad"
+                      ? "Summer sale promo"
+                      : editorMode === "obituary"
+                        ? "John Doe (85), beloved father"
+                        : "What happened?"
+                }
+              />
+            </div>
+
+            {editorMode === "shorts" && (
+              <div>
+                <label htmlFor="c-short" className={label}>YouTube Shorts Link</label>
+                <input
+                  id="c-short"
+                  type="url"
+                  required
+                  value={shortUrl}
+                  onChange={(e) => setShortUrl(e.target.value)}
+                  className={field}
+                  placeholder="https://www.youtube.com/shorts/..."
+                />
+              </div>
+            )}
+
+            {editorMode === "ad" && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-6">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-blue-500 mb-2">
-                    Target Redirect Link (CTA)
-                  </label>
+                  <label htmlFor="c-link" className={label}>Target Redirect Link (CTA)</label>
                   <input
+                    id="c-link"
                     type="url"
                     required
                     name="externalLink"
                     value={formData.externalLink || ""}
                     onChange={handleChange}
-                    className="w-full p-3 bg-blue-50 border border-blue-200 rounded-xl text-sm"
+                    className={field}
                     placeholder="https://your-sponsor-website.com"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-blue-500 mb-2">
-                    Placement Zone
-                  </label>
-                  <select
-                    name="location.landmark"
+                  <span className={label}>Placement Zone</span>
+                  <Select
+                    label="Placement Zone"
+                    placeholder="Choose a zone"
                     value={formData.location.landmark || ""}
-                    onChange={handleChange}
-                    className="w-full p-3 bg-blue-50 border border-blue-200 rounded-xl text-sm cursor-pointer"
-                  >
-                    <option value="">-- Select Target Zone --</option>
-                    {AD_ZONES.map((zone) => (
-                      <option key={zone} value={zone}>
-                        {zone}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => setField("location.landmark", v)}
+                    options={AD_ZONES.map((zone) => ({ value: zone, label: zone }))}
+                  />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-                    Video Ad (YouTube Link)
-                  </label>
+                  <label htmlFor="c-video" className={label}>Video Ad (YouTube Link)</label>
                   <input
+                    id="c-video"
                     type="url"
                     value={shortUrl}
                     onChange={(e) => setShortUrl(e.target.value)}
-                    className="w-full p-3 bg-white border border-gray-200 rounded-xl text-sm"
-                    placeholder="Optional: https://youtube.com/shorts/..."
+                    className={field}
+                    placeholder="https://youtube.com/shorts/... (optional)"
                   />
                 </div>
+                <div>
+                  <span className={label}>Or Poster Ad (Image)</span>
+                  <PhotoPicker media={mediaList[0]} name="poster" onFile={(f) => openCropper(0, f)} />
+                </div>
+              </div>
+            )}
 
-                <div className="p-4 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl flex flex-col justify-center">
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
-                    {mediaList[0]?.url || mediaList[0]?.file
-                      ? "Update Poster Ad"
-                      : "OR Poster Ad (Image Upload)"}
-                  </label>
-
-                  {(mediaList[0]?.url || mediaList[0]?.file) && (
-                    <div className="mb-4 relative w-full h-24 rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700 shadow-sm">
-                      <img
-                        src={
-                          mediaList[0].file
-                            ? URL.createObjectURL(mediaList[0].file)
-                            : mediaList[0].url
-                        }
-                        alt="Current Ad"
-                        className="w-full h-full object-cover opacity-80"
-                      />
-                      <div className="absolute inset-0 flex items-center justify-center bg-black/40 pointer-events-none">
-                        <span className="text-white text-[10px] font-bold uppercase tracking-widest bg-black/60 px-2 py-1 rounded backdrop-blur-sm">
-                          {mediaList[0].file
-                            ? "Ready for Upload"
-                            : "Current Image"}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-3">
-                    <label
-                      htmlFor="ad-media-upload"
-                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold uppercase tracking-wider rounded-lg cursor-pointer transition-colors shadow-sm"
-                    >
-                      {mediaList[0]?.file
-                        ? "Re-Crop New Image"
-                        : mediaList[0]?.url
-                          ? "Replace Ad Image"
-                          : "Choose Image"}
-                    </label>
-                    <input
-                      id="ad-media-upload"
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => handleFileSelectForCrop(0, e)}
-                      className="hidden"
+            {isStory && (
+              <>
+                <section className="border-t border-line pt-6">
+                  <h2 className="mb-4 text-lg font-bold text-fg">Article Credits</h2>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-6">
+                    <CreditPicker
+                      label={editorMode === "obituary" ? "Submitted By / Family Contact" : "Reporter Name"}
+                      people={staffDirectory.reporters}
+                      credit={formData.credits?.reporter}
+                      custom={isCustomReporter}
+                      setCustom={setIsCustomReporter}
+                      onChange={(c) => setCredit("reporter", c)}
                     />
-                    {mediaList[0]?.file && (
-                      <span className="text-xs font-bold text-green-600 dark:text-green-400">
-                        ✓ Ready
-                      </span>
-                    )}
+                    <CreditPicker
+                      label="Lead Photographer Name"
+                      people={staffDirectory.photographers}
+                      credit={formData.credits?.photographer}
+                      custom={isCustomPhotographer}
+                      setCustom={setIsCustomPhotographer}
+                      onChange={(c) => setCredit("photographer", c)}
+                    />
                   </div>
-                </div>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="p-5 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl space-y-4">
-                <h3 className="text-sm font-black text-gray-800 dark:text-gray-200 uppercase tracking-wider flex items-center gap-2">
-                  <UserCircle className="w-5 h-5 text-red-500" /> Article
-                  Credits
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {/* REPORTER BLOCK */}
-                  <div className="space-y-2">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                      {editorMode === "obituary"
-                        ? "Submitted By / Family Contact"
-                        : "Reporter Name"}
-                    </label>
+                </section>
 
-                    <select
-                      className="w-full p-2.5 bg-white dark:bg-[#111] border border-gray-200 dark:border-white/10 rounded-lg text-sm focus:ring-2 focus:ring-red-600 outline-none cursor-pointer"
-                      value={
-                        isCustomReporter
-                          ? "custom"
-                          : formData.credits?.reporter?.name || ""
-                      }
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val === "custom") {
-                          setIsCustomReporter(true);
-                          // Safely reset the nested object for custom input
-                          setFormData((prev: any) => ({
-                            ...prev,
-                            credits: {
-                              ...prev.credits,
-                              reporter: { name: "", avatarUrl: "" },
-                            },
-                          }));
-                        } else {
-                          setIsCustomReporter(false);
-                          const staffMatch = staffDirectory.reporters.find(
-                            (s) => s.name === val,
-                          );
-                          // Foolproof deep-copy state update
-                          setFormData((prev: any) => ({
-                            ...prev,
-                            credits: {
-                              ...prev.credits,
-                              reporter: {
-                                name: val,
-                                avatarUrl: staffMatch?.avatarUrl || "",
-                              },
-                            },
-                          }));
-                        }
-                      }}
-                    >
-                      <option value="">-- Select or leave blank --</option>
-                      {staffDirectory.reporters.map((staff) => (
-                        <option key={staff._id} value={staff.name}>
-                          {staff.name}
-                        </option>
-                      ))}
-                      <option
-                        value="custom"
-                        className="font-bold text-blue-600"
-                      >
-                        ➕ Add Freelancer / Custom
-                      </option>
-                    </select>
+                <section className="border-t border-line pt-6">
+                  <h2 className="mb-4 text-lg font-bold text-fg">Article Body</h2>
+                  <RichTextEditor
+                    value={formData.body}
+                    onChange={(content: string) =>
+                      setFormData((prev: any) => ({ ...prev, body: content }))
+                    }
+                    placeholder="Write the full story here"
+                  />
+                </section>
 
-                    {/* CUSTOM REPORTER INPUT */}
-                    {(isCustomReporter ||
-                      (formData.credits?.reporter?.name &&
-                        !staffDirectory.reporters.find(
-                          (s) => s.name === formData.credits?.reporter?.name,
-                        ))) && (
-                      <input
-                        type="text"
-                        value={formData.credits?.reporter?.name || ""}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setFormData((prev: any) => ({
-                            ...prev,
-                            credits: {
-                              ...prev.credits,
-                              reporter: {
-                                ...prev.credits?.reporter,
-                                name: val,
-                              },
-                            },
-                          }));
-                        }}
-                        className="w-full p-2.5 mt-2 bg-white dark:bg-[#111] border border-blue-200 dark:border-blue-900/50 rounded-lg text-sm focus:ring-2 focus:ring-blue-600 outline-none placeholder-blue-300"
-                        placeholder="Type custom name here..."
-                      />
-                    )}
-                  </div>
-
-                  {/* PHOTOGRAPHER BLOCK */}
-                  <div className="space-y-2">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                      Lead Photographer Name
-                    </label>
-
-                    <select
-                      className="w-full p-2.5 bg-white dark:bg-[#111] border border-gray-200 dark:border-white/10 rounded-lg text-sm focus:ring-2 focus:ring-red-600 outline-none cursor-pointer"
-                      value={
-                        isCustomPhotographer
-                          ? "custom"
-                          : formData.credits?.photographer?.name || ""
-                      }
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val === "custom") {
-                          setIsCustomPhotographer(true);
-                          setFormData((prev: any) => ({
-                            ...prev,
-                            credits: {
-                              ...prev.credits,
-                              photographer: { name: "", avatarUrl: "" },
-                            },
-                          }));
-                        } else {
-                          setIsCustomPhotographer(false);
-                          const staffMatch = staffDirectory.photographers.find(
-                            (s) => s.name === val,
-                          );
-                          setFormData((prev: any) => ({
-                            ...prev,
-                            credits: {
-                              ...prev.credits,
-                              photographer: {
-                                name: val,
-                                avatarUrl: staffMatch?.avatarUrl || "",
-                              },
-                            },
-                          }));
-                        }
-                      }}
-                    >
-                      <option value="">-- Select or leave blank --</option>
-                      {staffDirectory.photographers.map((staff) => (
-                        <option key={staff._id} value={staff.name}>
-                          {staff.name}
-                        </option>
-                      ))}
-                      <option
-                        value="custom"
-                        className="font-bold text-blue-600"
-                      >
-                        ➕ Add Freelancer / Custom
-                      </option>
-                    </select>
-
-                    {/* CUSTOM PHOTOGRAPHER INPUT */}
-                    {(isCustomPhotographer ||
-                      (formData.credits?.photographer?.name &&
-                        !staffDirectory.photographers.find(
-                          (s) =>
-                            s.name === formData.credits?.photographer?.name,
-                        ))) && (
-                      <input
-                        type="text"
-                        value={formData.credits?.photographer?.name || ""}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setFormData((prev: any) => ({
-                            ...prev,
-                            credits: {
-                              ...prev.credits,
-                              photographer: {
-                                ...prev.credits?.photographer,
-                                name: val,
-                              },
-                            },
-                          }));
-                        }}
-                        className="w-full p-2.5 mt-2 bg-white dark:bg-[#111] border border-blue-200 dark:border-blue-900/50 rounded-lg text-sm focus:ring-2 focus:ring-blue-600 outline-none placeholder-blue-300"
-                        placeholder="Type custom name here..."
-                      />
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* EXISTING ARTICLE BODY */}
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2 mt-2">
-                  Article Body
-                </label>
-                <RichTextEditor
-                  value={formData.body}
-                  onChange={(content: string) =>
-                    setFormData((prev: any) => ({ ...prev, body: content }))
-                  }
-                  placeholder="Write the full story here with formatting..."
-                />
-              </div>
-
-              {/* ⚡ NEW: KEY TAKEAWAYS SECTION */}
-              {editorMode === "news" && (
-                <div className="space-y-4 pt-4 border-t border-gray-100 dark:border-white/5 mt-6">
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
-                      Key Takeaways
-                    </label>
-                    <p className="text-[11px] text-gray-400 dark:text-gray-500 mb-3">
-                      Add bullet points to summarize the article (displays at
-                      the top of the detailed view).
+                {editorMode === "news" && (
+                  <section className="border-t border-line pt-6">
+                    <h2 className="text-lg font-bold text-fg">Key Takeaways</h2>
+                    <p className="mt-0.5 mb-4 text-sm text-fg2">
+                      Short points shown at the top of the story.
                     </p>
-                  </div>
-
-                  <div className="space-y-3">
-                    {(formData.keyPoints || []).map(
-                      (point: string, index: number) => (
+                    <div className="space-y-3">
+                      {(formData.keyPoints || []).map((point: string, index: number) => (
                         <div key={index} className="flex items-center gap-2">
                           <input
                             type="text"
                             value={point}
-                            onChange={(e) =>
-                              handleKeyPointChange(index, e.target.value)
-                            }
-                            className="flex-1 p-3 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl text-sm focus:ring-2 focus:ring-red-600 outline-none"
-                            placeholder="e.g., The protest enters its fifth consecutive day..."
+                            aria-label={`Takeaway ${index + 1}`}
+                            onChange={(e) => handleKeyPointChange(index, e.target.value)}
+                            className={`${field} flex-1`}
+                            placeholder="The protest enters its fifth day"
                           />
                           <button
                             type="button"
+                            aria-label={`Remove takeaway ${index + 1}`}
                             onClick={() => removeKeyPoint(index)}
-                            className="p-3 text-red-500 bg-red-50 dark:bg-red-500/10 rounded-xl hover:bg-red-100 dark:hover:bg-red-500/20 transition-colors border border-red-100 dark:border-red-500/10"
+                            className="grid h-12 w-11 shrink-0 place-items-center rounded-xl text-fg2 transition-colors hover:bg-brand/10 hover:text-accent"
                           >
                             <Trash2 className="w-5 h-5" />
                           </button>
                         </div>
-                      ),
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={addKeyPoint}
-                    className="flex items-center gap-2 px-4 py-2 mt-2 text-sm font-bold text-blue-600 bg-blue-50 dark:bg-blue-900/30 hover:bg-blue-100 dark:hover:bg-blue-900/50 rounded-lg transition-colors border border-blue-100 dark:border-blue-800/50"
-                  >
-                    <Plus className="w-4 h-4" /> Add Bullet Point
-                  </button>
-                </div>
-              )}
-
-              <div className="space-y-4">
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-                  Media Attachments
-                </label>
-
-                <div className="space-y-3">
-                  {mediaList.map((media, index) => (
-                    <div
-                      key={index}
-                      className="p-4 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl relative group transition-all"
-                    >
-                      {mediaList.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => removeMediaSlot(index)}
-                          className="absolute top-3 right-3 p-1.5 bg-red-100 dark:bg-red-900/30 text-red-600 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-200 z-10"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-
-                      <div className="grid grid-cols-1 gap-4 items-center">
-                        <div className="w-full">
-                          {(media.url || media.file) && (
-                            <div className="mb-4 relative w-full aspect-video rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 shadow-sm bg-gray-100 dark:bg-gray-900">
-                              <img
-                                src={
-                                  media.file
-                                    ? URL.createObjectURL(media.file)
-                                    : media.url
-                                }
-                                alt="Media Preview"
-                                className="w-full h-full object-cover"
-                              />
-                              <div className="absolute inset-0 flex items-center justify-center bg-black/20 pointer-events-none">
-                                <span className="text-white text-[10px] font-bold uppercase tracking-widest bg-black/60 px-2 py-1 rounded backdrop-blur-sm">
-                                  {media.file
-                                    ? "Ready for Upload"
-                                    : "Live Image"}
-                                </span>
-                              </div>
-                            </div>
-                          )}
-
-                          <div className="flex items-center gap-3">
-                            <label
-                              htmlFor={`media-upload-${index}`}
-                              className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase tracking-wider rounded-lg cursor-pointer transition-colors shadow-sm"
-                            >
-                              {media.file
-                                ? "Re-Crop New Image"
-                                : media.url
-                                  ? "Replace Existing Image"
-                                  : "Choose Image"}
-                            </label>
-                            <input
-                              id={`media-upload-${index}`}
-                              type="file"
-                              accept="image/*"
-                              onChange={(e) =>
-                                handleFileSelectForCrop(index, e)
-                              }
-                              className="hidden"
-                            />
-                            {media.file && (
-                              <span className="text-xs font-bold text-green-600 dark:text-green-400 flex items-center gap-1">
-                                ✓ Cropped & Ready
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                    <AddButton onClick={addKeyPoint}>Add Bullet Point</AddButton>
+                  </section>
+                )}
 
-                <button
-                  type="button"
-                  onClick={addMediaSlot}
-                  className="flex items-center gap-2 px-4 py-2 mt-2 text-sm font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors border border-red-100"
-                >
-                  <Plus className="w-4 h-4" /> Add Another Photo
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-8 pt-6 border-t border-gray-100 dark:border-white/10">
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-                    Category
-                  </label>
-                  <select
-                    name="category"
-                    value={formData.category}
-                    onChange={handleChange}
-                    disabled={editorMode === "obituary"}
-                    className={`w-full p-3 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl text-sm outline-none ${editorMode === "obituary" ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
-                  >
-                    {/* ⚡ USE DYNAMIC CATEGORIES HERE */}
-                    {dynamicCategories.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
+                <section className="border-t border-line pt-6">
+                  <h2 className="mb-4 text-lg font-bold text-fg">Media Attachments</h2>
+                  <div className="space-y-4">
+                    {mediaList.map((media, index) => (
+                      <div key={index} className="space-y-3">
+                        <PhotoPicker
+                          media={media}
+                          name={`photo ${index + 1}`}
+                          onFile={(f) => openCropper(index, f)}
+                          onRemove={mediaList.length > 1 ? () => removeMediaSlot(index) : undefined}
+                        />
+                        {editorMode === "news" && (media.url || media.file) && (
+                          <input
+                            type="text"
+                            maxLength={200}
+                            value={media.caption || ""}
+                            onChange={(e) => handleMediaChange(index, "caption", e.target.value)}
+                            aria-label={`Caption for photo ${index + 1}`}
+                            placeholder="Caption: who or what is in this photo (optional)"
+                            className={field}
+                          />
+                        )}
+                      </div>
                     ))}
-                  </select>
-                </div>
+                  </div>
+                  <AddButton onClick={addMediaSlot}>Add Another Photo</AddButton>
+                </section>
 
-                {/* ⚡ THE DYNAMIC LOCATION OPTGROUP DROPDOWN */}
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-                    Ward / Target Region
-                  </label>
-                  <select
-                    name="location.ward"
-                    value={formData.location.ward || ""}
-                    onChange={handleChange}
-                    className="w-full p-3 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl text-sm outline-none cursor-pointer"
-                  >
-                    <option value="">-- Select Target --</option>
-                    {regionData.map((stateObj) =>
-                      stateObj.districts.map((district: any) => (
-                        <optgroup
-                          key={district.name}
-                          label={`${district.name} District`}
-                          className="font-bold text-gray-900 dark:text-white bg-gray-50 dark:bg-gray-800"
-                        >
-                          {district.locals.map((local: string) => (
-                            <option
-                              key={local}
-                              value={local}
-                              className="font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-[#111]"
-                            >
-                              {local}
-                            </option>
-                          ))}
-                        </optgroup>
-                      )),
-                    )}
-                  </select>
-                </div>
+                <section className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-6 border-t border-line pt-6">
+                  <div>
+                    <span className={label}>Category</span>
+                    <Select
+                      label="Category"
+                      placeholder="Choose a category"
+                      value={formData.category || ""}
+                      onChange={(v) => setField("category", v)}
+                      disabled={editorMode === "obituary"}
+                      options={dynamicCategories.map((cat) => ({ value: cat, label: cat }))}
+                    />
+                  </div>
+                  <div>
+                    <span className={label}>Ward / Target Region</span>
+                    <Select
+                      label="Ward / Target Region"
+                      placeholder="Choose a place"
+                      value={formData.location.ward || ""}
+                      onChange={(v) => setField("location.ward", v)}
+                      options={[
+                        { value: "", label: "No place" },
+                        ...regionData.flatMap((s) =>
+                          (s.districts || []).flatMap((d: any) =>
+                            (d.locals || []).map((l: string) => ({ value: l, label: l, group: `${d.name} District` })),
+                          ),
+                        ),
+                      ]}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="c-landmark" className={label}>Landmark</label>
+                    <input
+                      id="c-landmark"
+                      type="text"
+                      name="location.landmark"
+                      value={formData.location.landmark}
+                      onChange={handleChange}
+                      className={field}
+                      placeholder="Vadakkunnathan"
+                    />
+                  </div>
+                </section>
 
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-                    Landmark
-                  </label>
-                  <input
-                    type="text"
-                    name="location.landmark"
-                    value={formData.location.landmark}
-                    onChange={handleChange}
-                    className="w-full p-3 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl text-sm outline-none"
-                    placeholder="e.g., Vadakkunnathan"
+                <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
+                  <Switch
+                    title="Mark as Breaking News"
+                    note="Puts this story in the home page slider"
+                    checked={!!formData.isBreaking}
+                    onChange={(on) => setFormData((prev: any) => ({ ...prev, isBreaking: on }))}
+                  />
+                  <Switch
+                    title="Pin to News Ticker"
+                    note="Adds the headline to the moving strip at the top"
+                    checked={!!formData.isTicker}
+                    onChange={(on) => setFormData((prev: any) => ({ ...prev, isTicker: on }))}
                   />
                 </div>
+              </>
+            )}
+          </div>
+
+          {/* Stays in reach at the bottom of the screen while writing */}
+          <div className="sticky bottom-0 z-30 rounded-b-2xl border-t border-line bg-tile p-4 sm:px-8">
+            {error && (
+              <div role="alert" className="nudge mb-3 flex items-start gap-2 rounded-xl bg-brand/10 p-3 text-sm font-semibold text-accent">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{error}</span>
               </div>
-
-              {/* ⚡ PUBLISHING CONTROLS (Breaking & Ticker) */}
-              <div className="flex flex-col sm:flex-row sm:items-center gap-4 mt-6 bg-gray-50 dark:bg-[#1a1a1a] p-4 rounded-xl border border-gray-200 dark:border-white/10 shadow-sm">
-                {/* Breaking News Toggle */}
-                <div className="flex items-center space-x-3">
-                  <input
-                    type="checkbox"
-                    name="isBreaking"
-                    id="isBreaking"
-                    checked={formData.isBreaking || false}
-                    onChange={handleChange}
-                    className="w-5 h-5 rounded border-gray-300 text-red-600 focus:ring-red-600 cursor-pointer"
-                  />
-                  <label
-                    htmlFor="isBreaking"
-                    className="text-sm font-bold text-red-600 dark:text-red-400 cursor-pointer select-none"
-                  >
-                    🚨 Mark as Breaking News
-                  </label>
-                </div>
-
-                {/* Vertical Divider (Hidden on mobile) */}
-                <div className="hidden sm:block w-px h-6 bg-gray-300 dark:bg-gray-700"></div>
-
-                {/* Pin to Ticker Toggle */}
-                <div className="flex items-center space-x-3">
-                  <input
-                    type="checkbox"
-                    name="isTicker"
-                    id="isTicker"
-                    checked={formData.isTicker || false}
-                    onChange={handleChange}
-                    className="w-5 h-5 rounded border-gray-300 text-blue-600 focus:ring-blue-600 cursor-pointer"
-                  />
-                  <label
-                    htmlFor="isTicker"
-                    className="text-sm font-bold text-blue-600 dark:text-blue-400 cursor-pointer select-none"
-                  >
-                    📌 Pin to News Ticker
-                  </label>
-                </div>
-              </div>
-            </>
-          )}
-
-          <div className="pt-8 mt-6 border-t border-gray-100 dark:border-white/10 flex gap-3">
+            )}
             <button
               type="submit"
               disabled={isSubmitting}
-              className={`w-full py-4 rounded-xl text-base font-bold text-white transition-all shadow-md flex items-center justify-center gap-2 ${
-                isSubmitting
-                  ? "bg-red-400 dark:bg-red-800 cursor-not-allowed"
-                  : formData.status === "draft"
-                    ? "bg-amber-600 hover:bg-amber-700 active:scale-[0.99]"
-                    : editorMode === "ad"
-                      ? "bg-blue-600 hover:bg-blue-700 active:scale-[0.99]"
-                      : "bg-red-600 hover:bg-red-700 active:scale-[0.99]"
+              className={`flex h-[52px] w-full items-center justify-center gap-2 rounded-full text-base font-semibold transition duration-[120ms] active:scale-[0.99] disabled:cursor-wait disabled:opacity-60 ${
+                isDraft ? "bg-fg text-tile hover:opacity-90" : "bg-brand text-white hover:bg-brand-deep"
               }`}
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 className="w-5 h-5 animate-spin" /> Saving...
+                  <Loader2 className="w-5 h-5 animate-spin" /> Saving
                 </>
-              ) : formData.status === "draft" ? (
-                editingId ? (
-                  "Update Draft"
-                ) : (
-                  "Save as Draft"
-                )
-              ) : editingId ? (
-                "Update Live Content"
               ) : (
-                "Publish to Live Feed"
+                publishLabel
               )}
             </button>
           </div>
@@ -1168,6 +819,103 @@ export default function AdminComposer({
           }}
           onCancel={() => setCroppingImage(null)}
         />
+      )}
+    </div>
+  );
+}
+
+function AddButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return <Button onClick={onClick} className="mt-4" icon={<Plus className="w-4 h-4 text-accent" />}>{children}</Button>;
+}
+
+function CreditPicker({ label: title, people, credit, custom, setCustom, onChange }: {
+  label: string; people: any[]; credit?: { name: string; avatarUrl: string }; custom: boolean;
+  setCustom: (on: boolean) => void; onChange: (credit: { name: string; avatarUrl?: string }) => void;
+}) {
+  const name = credit?.name || "";
+  return (
+    <div>
+      <span className={label}>{title}</span>
+      <Select
+        label={title}
+        placeholder="Choose or leave blank"
+        value={custom ? "custom" : name}
+        onChange={(v) => {
+          setCustom(v === "custom");
+          if (v === "custom") onChange({ name: "", avatarUrl: "" });
+          else onChange({ name: v, avatarUrl: people.find((s) => s.name === v)?.avatarUrl || "" });
+        }}
+        options={[
+          { value: "", label: "Leave blank" },
+          ...people.map((s) => ({ value: s.name, label: s.name, image: s.avatarUrl, person: true })),
+          { value: "custom", label: "Add freelancer / Custom", action: true },
+        ]}
+      />
+      {custom && (
+        <input
+          type="text"
+          autoFocus={!name}
+          aria-label={`${title}, custom`}
+          value={name}
+          onChange={(e) => onChange({ name: e.target.value })}
+          className={`view-in ${field} mt-3`}
+          placeholder="Type the name"
+        />
+      )}
+    </div>
+  );
+}
+
+function PhotoPicker({ media, name, onFile, onRemove }: {
+  media?: MediaItem; name: string; onFile: (file?: File) => void; onRemove?: () => void;
+}) {
+  const [over, setOver] = useState(false);
+  const file = media?.file;
+  const [preview, setPreview] = useState("");
+  useEffect(() => {
+    if (!file) return setPreview("");
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  const src = preview || media?.url;
+
+  return (
+    <div className="relative">
+      <label
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); setOver(false); onFile(e.dataTransfer.files?.[0]); }}
+        className={`group relative flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl text-center transition-colors has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-brand/40 ${
+          src ? "aspect-video bg-fill" : `min-h-36 border-2 border-dashed px-4 py-6 ${over ? "border-brand bg-brand/10" : "border-fg/20 bg-fill hover:border-fg/40"}`
+        }`}
+      >
+        {src ? (
+          <>
+            <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" />
+            <span className="absolute bottom-3 left-3 rounded-full bg-black/70 px-4 py-2 text-sm font-semibold text-white">
+              {file ? "Choose a different photo" : "Replace photo"}
+            </span>
+          </>
+        ) : (
+          <>
+            <ImagePlus aria-hidden="true" className="mb-2 h-7 w-7 text-accent" />
+            <span className="text-[15px] font-semibold text-fg">Choose a photo</span>
+            <span className="mt-0.5 hidden text-sm text-fg2 sm:block">or drop one here</span>
+          </>
+        )}
+        <input
+          type="file"
+          accept="image/*"
+          aria-label={src ? `Replace ${name}` : `Choose ${name}`}
+          onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }}
+          className="sr-only"
+        />
+      </label>
+      {onRemove && (
+        <button type="button" onClick={onRemove} aria-label={`Remove ${name}`} className="absolute right-3 top-3 grid h-11 w-11 place-items-center rounded-full bg-black/70 text-white transition-colors hover:bg-brand">
+          <Trash2 className="w-5 h-5" />
+        </button>
       )}
     </div>
   );

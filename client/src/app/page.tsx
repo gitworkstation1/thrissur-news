@@ -1,9 +1,14 @@
+import type { Metadata } from "next";
 import { fetchArticles } from "@/lib/api";
 import { Article } from "@/lib/types";
 import Link from "next/link";
-import Image from "next/image";
+import Image from "@/components/ui/SafeImage";
 import React from "react";
+import Morph from "@/components/ui/Morph";
 import { Play } from "lucide-react";
+import StoryTime from "@/components/ui/StoryTime";
+import { langOf } from "@/lib/format";
+import { DEFAULT_OG_IMAGE, SITE_DESCRIPTION, SITE_NAME } from "@/lib/site";
 
 import PageTransition from "@/components/layout/PageTransition";
 import CategoryMenu from "@/components/layout/CategoryMenu";
@@ -18,45 +23,28 @@ import LiveTVSection from "@/components/sections/LiveTVSection";
 
 export const revalidate = 60;
 
-export const metadata = {
-  title: "Fides News | Thrissur Local Updates",
-  description:
-    "Your trusted source for hyper-local breaking news, politics, and live updates across Thrissur.",
-  openGraph: {
-    title: "Fides News | Thrissur Local Updates",
-    description:
-      "Your trusted source for hyper-local breaking news, politics, and live updates across Thrissur.",
-    url: "https://yourdomain.com",
-    siteName: "Fides News",
-    images: [
-      {
-        url: "https://picsum.photos/1200/630",
-        width: 1200,
-        height: 630,
-        alt: "Fides News Banner",
-      },
-    ],
-    locale: "en_IN",
-    type: "website",
-  },
-};
+type HomeProps = { searchParams: Promise<{ category?: string; ward?: string }> };
 
-const formatArticleDate = (dateStr: string) => {
-  const dateObj = new Date(dateStr);
-  const formattedDate = `${dateObj.getDate()}/${dateObj.getMonth() + 1}/${dateObj.getFullYear()}`;
-  let hours = dateObj.getHours();
-  const minutes = dateObj.getMinutes();
-  const ampm = hours >= 12 ? "PM" : "AM";
-  hours = hours % 12 || 12;
-  const formattedMinutes = minutes < 10 ? `0${minutes}` : minutes;
-  return `${formattedDate} • ${hours}:${formattedMinutes} ${ampm}`;
-};
+// Each section and area gets its own title and address in Google, instead of all counting as the home page
+export async function generateMetadata({ searchParams }: HomeProps): Promise<Metadata> {
+  const { category, ward } = await searchParams;
+  const cat = category && category !== "News" ? category : "";
+  if (!cat && !ward) {
+    return { title: { absolute: "Fides News | Thrissur Local Updates" }, description: SITE_DESCRIPTION, alternates: { canonical: "/" } };
+  }
+  const title = cat && ward ? `${cat} news from ${ward}` : cat ? `${cat} news from Thrissur` : `${ward} news`;
+  const description = `The latest ${cat ? `${cat.toLowerCase()} ` : ""}stories from ${ward || "across Thrissur"}, reported by Fides News.`;
+  const query = new URLSearchParams({ ...(cat && { category: cat }), ...(ward && { ward }) });
+  const url = `/?${query}`;
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    openGraph: { title: `${title} | ${SITE_NAME}`, description, url, images: [{ url: DEFAULT_OG_IMAGE, alt: SITE_NAME }] },
+  };
+}
 
-export default async function Home({
-  searchParams,
-}: {
-  searchParams: Promise<{ category?: string; ward?: string }>;
-}) {
+export default async function Home({ searchParams }: HomeProps) {
   const resolvedParams = await searchParams;
   const selectedCategory = resolvedParams?.category;
   const selectedWard = resolvedParams?.ward;
@@ -154,7 +142,10 @@ export default async function Home({
     moreStoriesArticles = remainingGlobalArticles.slice(0, 8);
     editorsPickArticles = remainingGlobalArticles.slice(8, 16);
   } else {
-    localFeedArticles = remainingGlobalArticles.slice(0, 10);
+    // With few stories, everything is already in the Top Ten - show the latest ones here
+    // instead of an empty "No recent updates" box.
+    localFeedArticles =
+      remainingGlobalArticles.length > 0 ? remainingGlobalArticles.slice(0, 10) : allGlobalArticles.slice(0, 10);
     moreStoriesArticles = remainingGlobalArticles.slice(10, 18);
     editorsPickArticles = remainingGlobalArticles.slice(18, 26);
   }
@@ -163,168 +154,141 @@ export default async function Home({
     editorsPickArticles = allGlobalArticles.slice(0, 6);
   }
 
+  // A story can appear in several columns; only its first appearance animates into the article
+  const seen = new Set<string>();
+  const firstTime = (id: string) => !seen.has(id) && Boolean(seen.add(id));
+
   const transitionKey = `${selectedCategory || "News"}-${selectedWard || "AllPlaces"}`;
   const globalKey = selectedCategory || "News";
   const localKey = `${selectedCategory || "News"}-${selectedWard || "AllPlaces"}`;
 
+  const pageTitle =
+    selectedCategory && selectedCategory !== "News" ? `${selectedCategory} news` : selectedWard ? `${selectedWard} news` : "Fides News: the latest from Thrissur";
+  // A section with no stories yet: say so once, instead of showing several empty boxes
+  const isEmpty = allGlobalArticles.length === 0;
+
   return (
-    <div className="pb-24 relative w-full overflow-visible z-40 ">
+    <div className="page-root relative z-40 w-full overflow-visible pb-24">
+      <h1 className="sr-only">{pageTitle}</h1>
       <CategoryMenu />
 
       <PageTransition transitionKey={globalKey}>
         <div
           id="hero-top-ten"
-          className="max-w-[96%] mx-auto px-4 py-6 flex flex-col lg:flex-row gap-8 lg:gap-10 lg:h-[680px] xl:h-[720px]"
+          className="max-w-[96%] max-md:max-w-none mx-auto px-4 py-6 max-md:pt-4 max-md:pb-0 flex flex-col lg:flex-row gap-8 max-md:gap-0 lg:gap-10 lg:h-[728px] xl:h-[768px]"
         >
           {/* CAROUSEL & DESKTOP AD CONTAINER */}
           <div className="w-full lg:w-[65%] shrink-0 flex flex-col h-full min-h-0">
             {/* ⚡ THE FIX: Removed shadow-sm from this wrapper so it doesn't bleed under the carousel border! */}
             <div className="w-full flex-1 min-h-0 relative rounded-2xl overflow-hidden">
-              <BreakingNewsCarousel articles={carouselArticles} />
+              {isEmpty ? (
+                <EmptySection name={selectedCategory} />
+              ) : (
+                <BreakingNewsCarousel articles={carouselArticles} />
+              )}
             </div>
 
-            {/* === ADVERTISEMENT SECTION === */}
-            <div className="w-full shrink-0 pt-6">
-              <div className="flex items-center gap-2 mb-3">
-                <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">
-                  Advertisement
-                </span>
-              </div>
+            {/* === ADVERTISEMENT SECTION (hidden when no sponsor has booked this slot) === */}
+            {(leftAd || rightAd) && (
+              <div className="w-full shrink-0 pt-6 max-md:pt-5">
+                <div className="flex items-center gap-2 mb-3">
+                  <span className="text-xs max-md:text-sm font-semibold text-fg2">
+                    Advertisement
+                  </span>
+                </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Left Ad */}
-                <a
-                  href={leftAd?.externalLink || "#"}
-                  target={leftAd ? "_blank" : "_self"}
-                  rel="noopener noreferrer"
-                  className="group relative block w-full h-[100px] sm:h-[120px] bg-gray-50 dark:bg-[#111] border border-gray-200 dark:border-white/10 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all duration-300"
-                >
-                  {leftAd?.media?.[0]?.url ? (
-                    <>
-                      <Image
-                        src={leftAd.media[0].url}
-                        alt="Ad Thumbnail"
-                        fill
-                        sizes="(max-width: 768px) 100vw, 50vw"
-                        className="object-cover transition-transform duration-500 group-hover:scale-105"
-                      />
-                      <div className="absolute top-0 right-0 bg-black/60 backdrop-blur-md text-[8px] text-white font-black uppercase tracking-widest px-2 py-0.5 rounded-bl-lg z-10">
+                <div className={`grid grid-cols-1 gap-4 ${leftAd && rightAd ? "md:grid-cols-2" : ""}`}>
+                  {[leftAd, rightAd].filter(Boolean).map((ad: any) => (
+                    <a
+                      key={ad._id}
+                      href={ad.externalLink || "#"}
+                      target="_blank"
+                      rel="noopener noreferrer sponsored"
+                      className="group relative block w-full h-[100px] sm:h-[120px] bg-page border border-line rounded-2xl overflow-hidden hover:shadow-md transition-shadow duration-240"
+                    >
+                      {ad.media?.[0]?.url ? (
+                        <Image
+                          src={ad.media[0].url}
+                          alt={ad.headline || "Advertisement"}
+                          fill
+                          sizes="(max-width: 768px) 100vw, 50vw"
+                          className="object-cover"
+                        />
+                      ) : (
+                        <div className="absolute inset-0 flex items-center justify-center p-4 bg-gradient-to-r from-gray-900 to-gray-800">
+                          <h3 className="text-white font-bold text-center text-base">{ad.headline}</h3>
+                        </div>
+                      )}
+                      <div className="absolute top-0 right-0 bg-black/60 text-xs max-md:text-sm text-white font-semibold px-2 py-0.5 rounded-bl-lg z-10">
                         Sponsored
                       </div>
-                    </>
-                  ) : (
-                    <div className="absolute inset-0 flex items-center justify-center p-4 bg-gradient-to-br from-blue-50 to-white dark:from-blue-900/10 dark:to-transparent">
-                      <div className="flex items-center gap-3">
-                        <span className="text-2xl sm:text-3xl">🛍️</span>
-                        <div>
-                          <h3 className="font-bold text-gray-900 dark:text-white text-sm">
-                            Premium Sponsor
-                          </h3>
-                          <p className="text-[10px] text-gray-500 dark:text-gray-400 hidden sm:block">
-                            Placeholder Ad Space
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </a>
-
-                {/* Right Ad */}
-                <a
-                  href={rightAd?.externalLink || "#"}
-                  target={rightAd ? "_blank" : "_self"}
-                  rel="noopener noreferrer"
-                  className="group relative block w-full h-[100px] sm:h-[120px] bg-gray-50 dark:bg-[#111] border border-gray-200 dark:border-white/10 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all duration-300"
-                >
-                  {rightAd?.media?.[0]?.url ? (
-                    <>
-                      <Image
-                        src={rightAd.media[0].url}
-                        alt="Ad Thumbnail"
-                        fill
-                        sizes="(max-width: 768px) 100vw, 50vw"
-                        className="object-cover transition-transform duration-500 group-hover:scale-105"
-                      />
-                      <div className="absolute top-0 right-0 bg-black/60 backdrop-blur-md text-[8px] text-white font-black uppercase tracking-widest px-2 py-0.5 rounded-bl-lg z-10">
-                        Sponsored
-                      </div>
-                    </>
-                  ) : (
-                    <div className="absolute inset-0 flex items-center justify-center p-4 bg-gradient-to-br from-red-50 to-white dark:from-red-900/10 dark:to-transparent">
-                      <div className="flex items-center gap-3">
-                        <span className="text-2xl sm:text-3xl">⚡</span>
-                        <div>
-                          <h3 className="font-bold text-gray-900 dark:text-white text-sm">
-                            Local Business Ad
-                          </h3>
-                          <p className="text-[10px] text-gray-500 dark:text-gray-400 hidden sm:block">
-                            Placeholder Ad Space
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </a>
+                    </a>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* TOP TEN NEWS CONTAINER */}
           <div className="w-full lg:w-[35%] flex flex-col h-full min-h-0 mt-8 lg:mt-0">
             {/* ⚡ NEW COMPACT LIVE TV WIDGET */}
             <LiveTVSection />
-            <h2 className="text-black dark:text-white font-black text-lg tracking-wide uppercase mb-4 shrink-0">
-              TOP TEN NEWS
-            </h2>
+            {!isEmpty && (
+              <div className="mb-4 max-md:mb-3 shrink-0">
+                <h2 className="section-title">Top ten news</h2>
+              </div>
+            )}
 
             {/* ⚡ THE FIX: Removed shadow-sm here too, making it completely flat and perfectly matching the carousel box! */}
-            <div className="border border-[#e3000f]/70 dark:border-[#e3000f]/30 rounded-2xl bg-white dark:bg-[#111] overflow-hidden flex flex-col flex-1 min-h-0">
+            <div className={`border border-line rounded-2xl bg-tile overflow-hidden flex flex-col flex-1 min-h-0 lg:block lg:overflow-y-auto hide-top10-scroll ${isEmpty ? "hidden" : ""}`}>
               {/* Main Article */}
               {mainArticle && (
                 <Link
                   href={`/full-coverage/${mainArticle._id}`}
-                  className="block relative border-b border-gray-200 dark:border-gray-800/80 p-4 bg-white dark:bg-[#111] flex-shrink-0 z-20 group cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900/50 transition-colors"
+                  className="block relative border-b border-line p-4 bg-tile flex-shrink-0 z-20 group cursor-pointer hover:bg-fill transition-colors"
                 >
-                  <span className="absolute -right-2 -bottom-4 text-[110px] leading-none font-black text-[#e3000f] opacity-5 dark:opacity-[0.03] z-0 pointer-events-none select-none tracking-tighter transition-all group-hover:scale-110">
+                  <span className="absolute -right-2 -bottom-4 text-[110px] leading-none font-semibold text-accent opacity-5 dark:opacity-[0.03] z-0 pointer-events-none select-none tracking-tight transition group-hover:scale-[1.03]">
                     1
                   </span>
 
                   <div className="relative z-10 flex flex-col gap-3">
-                    <div className="relative overflow-hidden rounded-lg">
+                    <Morph id={mainArticle._id} on={firstTime(mainArticle._id)}>
+<div className="relative overflow-hidden rounded-xl">
                       <Image
                         src={
                           mainArticle.media?.[0]?.url ||
-                          "https://picsum.photos/400/250"
+                          "/placeholder.svg"
                         }
                         width={600}
                         height={337}
                         priority
-                        className="w-full h-44 object-cover shadow-sm group-hover:scale-105 transition-transform duration-500"
-                        alt="Thumbnail"
+                        className="w-full h-44 max-md:h-52 lg:h-28 object-cover group-hover:scale-[1.03] transition-transform duration-240 ease-glide"
+                        alt={mainArticle.headline}
                       />
                       {/* MAIN ARTICLE PLAY ICON */}
                       {mainHasVideo && (
-                        <div className="absolute bottom-3 left-3 z-10 w-12 h-12 flex items-center justify-center rounded-full bg-[#e3000f] shadow-[0_4px_10px_rgba(0,0,0,0.25)] dark:shadow-[0_4px_10px_rgba(0,0,0,0.4)] transform group-hover:scale-110 transition-transform duration-300">
+                        <div className="absolute bottom-3 left-3 z-10 w-12 h-12 flex items-center justify-center rounded-full bg-brand shadow-[0_4px_10px_rgba(0,0,0,0.25)] dark:shadow-[0_4px_10px_rgba(0,0,0,0.4)] transform group-hover:scale-[1.03] transition-transform duration-240">
                           <Play className="w-5 h-5 text-white fill-white ml-1" />
                         </div>
                       )}
                       <BookmarkButton
                         article={mainArticle}
-                        className="absolute top-3 right-3 bg-white/95 dark:bg-black/80 backdrop-blur-md p-2.5 rounded-full shadow-lg hover:scale-110 transition-transform z-20"
+                        className="absolute top-3 right-3 bg-white/95 dark:bg-black/80 backdrop-blur-md p-2.5 max-md:h-11 max-md:w-11 rounded-full shadow-lg hover:scale-[1.03] transition-transform z-20"
                       />
                     </div>
+</Morph>
                     <div>
-                      <span className="text-[10px] text-[#e3000f] font-black uppercase border-t-[3px] border-[#e3000f] pt-1 inline-block mb-1 tracking-wider">
+                      <span className="text-xs max-md:text-sm text-accent font-semibold border-t-[3px] border-[#e3000f] pt-1 inline-block mb-1 ">
                         {mainArticle.category || "Latest"}{" "}
                         {mainArticle.location?.ward &&
                           `• ${mainArticle.location.ward}`}
                       </span>
-                      <h3 className="font-bold text-base md:text-lg leading-snug text-black dark:text-white group-hover:text-[#e3000f] transition-colors">
-                        {mainArticle.headline}
+                      <h3 lang={langOf(mainArticle.headline)} className="font-bold text-lg leading-snug max-md:leading-[1.4] text-fg group-hover:text-accent transition-colors">
+{mainArticle.headline}
                       </h3>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
-                        {formatArticleDate(mainArticle.createdAt)}
-                      </p>
+                      <p className="text-xs max-md:text-sm text-fg2 mt-2">
+<StoryTime value={mainArticle.createdAt} />
+</p>
                     </div>
                   </div>
                 </Link>
@@ -346,8 +310,8 @@ export default async function Home({
                 }}
               />
 
-              {/* Scrolling List Container */}
-              <div className="flex-1 max-h-[350px] lg:max-h-[none] overflow-y-auto relative min-h-0 hide-top10-scroll">
+              {/* The lead story and the other nine scroll together as one list on computers */}
+              <div className="flex-1 relative min-h-0">
                 <div className="flex flex-col">
                   {scrollingArticles.map((item, idx) => {
                     const hasVideo =
@@ -361,48 +325,50 @@ export default async function Home({
                       <Link
                         href={`/full-coverage/${item._id}`}
                         key={item._id}
-                        className="block relative border-b border-gray-100 dark:border-gray-800/60 p-4 last:border-0 group cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900/50 transition-colors overflow-hidden"
+                        className="block relative border-b border-line p-4 last:border-0 group cursor-pointer hover:bg-fill transition-colors overflow-hidden"
                       >
-                        <span className="absolute -right-2 -bottom-4 text-[110px] leading-none font-black text-[#e3000f] opacity-5 dark:opacity-[0.03] z-0 pointer-events-none select-none tracking-tighter transition-all group-hover:scale-110">
+                        <span className="absolute -right-2 -bottom-4 text-[110px] leading-none font-semibold text-accent opacity-5 dark:opacity-[0.03] z-0 pointer-events-none select-none tracking-tight transition group-hover:scale-[1.03]">
                           {idx + 2}
                         </span>
                         <div className="relative z-10 flex gap-4 items-start">
-                          <div className="relative flex-shrink-0 overflow-hidden rounded shadow-sm">
+                          <Morph id={item._id} on={firstTime(item._id)}>
+<div className="relative flex-shrink-0 overflow-hidden rounded-xl ">
                             <Image
                               src={
                                 item.media?.[0]?.url ||
-                                "https://picsum.photos/100/100"
+                                "/placeholder.svg"
                               }
                               width={96}
                               height={64}
-                              className="w-24 h-16 object-cover group-hover:scale-105 transition-transform duration-500"
-                              alt="Thumbnail"
+                              className="w-24 h-16 max-md:h-18 object-cover group-hover:scale-[1.03] transition-transform duration-240 ease-glide"
+                              alt={item.headline}
                             />
                             {/* SCROLLING ARTICLE PLAY ICON */}
                             {hasVideo && (
                               <div className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none">
-                                <div className="w-8 h-8 flex items-center justify-center rounded-full bg-[#e3000f]/95 backdrop-blur-sm shadow-md transform group-hover:scale-110 transition-transform duration-300">
+                                <div className="w-8 h-8 flex items-center justify-center rounded-full bg-[#e3000f]/95 backdrop-blur-sm shadow-md transform group-hover:scale-[1.03] transition-transform duration-240">
                                   <Play className="w-3 h-3 text-white fill-white ml-0.5" />
                                 </div>
                               </div>
                             )}
                           </div>
+</Morph>
 
-                          <div className="flex-1 pr-8">
-                            <span className="text-[9px] text-[#e3000f] font-black uppercase border-[#e3000f] pt-0.5 inline-block mb-1 tracking-wider">
+                          <div className="flex-1 pr-8 max-md:min-w-0 max-md:pr-9">
+                            <span className="text-xs max-md:text-sm text-accent font-semibold border-[#e3000f] pt-0.5 inline-block mb-1 ">
                               {item.category || "Latest"}{" "}
                               {item.location?.ward && `• ${item.location.ward}`}
                             </span>
-                            <h3 className="font-semibold text-sm leading-tight line-clamp-2 text-black dark:text-white group-hover:text-[#e3000f] transition-colors">
-                              {item.headline}
+                            <h3 lang={langOf(item.headline)} className="font-semibold text-sm max-md:text-base leading-tight max-md:leading-[1.45] line-clamp-2 max-md:line-clamp-3 text-fg group-hover:text-accent transition-colors">
+{item.headline}
                             </h3>
-                            <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1.5">
-                              {formatArticleDate(item.createdAt)}
-                            </p>
+                            <p className="text-xs max-md:text-sm text-fg2 mt-1">
+<StoryTime value={item.createdAt} />
+</p>
                           </div>
                           <BookmarkButton
                             article={item}
-                            className="absolute top-0 right-0 p-1"
+                            className="absolute top-0 right-0 p-1 max-md:-top-3 max-md:-right-3 max-md:h-11 max-md:w-11"
                           />
                         </div>
                       </Link>
@@ -410,20 +376,21 @@ export default async function Home({
                   })}
                 </div>
               </div>
+              <div aria-hidden="true" className="more-below pointer-events-none sticky bottom-0 z-20 -mt-8 h-8 bg-gradient-to-t from-tile to-transparent max-lg:hidden" />
             </div>
           </div>
         </div>
       </PageTransition>
 
       {/* --- WIDE DIVIDER (Doesn't touch corners) --- */}
-      <div className="w-[92%] lg:w-[96%] mx-auto border-b border-black-200 dark:border-white/80 my-10"></div>
+      <div className="w-[92%] lg:w-[96%] mx-auto border-b border-line my-10 max-md:hidden"></div>
 
-      <div className="max-w-[96%] mx-auto px-4 py-10 mt-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 lg:gap-12 items-start">
+      <div className="max-w-[96%] max-md:max-w-none mx-auto px-4 py-10 mt-4 max-md:mt-0 max-md:pt-8 max-md:pb-4">
+        <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 max-md:gap-12 lg:gap-12 items-start ${isEmpty ? "hidden" : ""}`}>
           {/* COLUMN 1: PLACES FEED */}
           <div className="flex flex-col">
             {/* Top Ad Space (Mobile Only) */}
-            <div className="mb-8 w-full md:hidden">
+            <div className="mb-6 w-full md:hidden">
               <HomeAdCard />
             </div>
 
@@ -450,47 +417,51 @@ export default async function Home({
                         )}
                         <Link
                           href={`/full-coverage/${item._id}`}
-                          className="group cursor-pointer flex gap-4 items-start border-b border-gray-100 dark:border-gray-800/60 pb-6 mb-6 last:border-0 last:mb-0 last:pb-0"
+                          className="group cursor-pointer flex gap-4 items-start border-b border-line pb-6 mb-6 max-md:pb-4 max-md:mb-4 last:border-0 last:mb-0 last:pb-0"
                         >
-                          <div className="relative flex-shrink-0 overflow-hidden rounded-lg shadow-sm">
+                          <Morph id={item._id} on={firstTime(item._id)}>
+<div className="relative flex-shrink-0 overflow-hidden rounded-xl ">
                             <Image
                               src={
                                 item.media?.[0]?.url ||
-                                "https://picsum.photos/400/250"
+                                "/placeholder.svg"
                               }
                               width={128}
                               height={96}
-                              className="w-32 h-24 object-cover group-hover:scale-105 transition-transform duration-500"
+                              className="w-32 h-24 max-md:w-28 max-md:h-21 object-cover group-hover:scale-[1.03] transition-transform duration-240 ease-glide"
                               alt={item.headline}
                             />
                             {/* LOCAL FEED PLAY ICON */}
                             {hasVideo && (
                               <div className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none">
-                                <div className="w-8 h-8 flex items-center justify-center rounded-full bg-[#e3000f]/95 backdrop-blur-sm shadow-md transform group-hover:scale-110 transition-transform duration-300">
+                                <div className="w-8 h-8 flex items-center justify-center rounded-full bg-[#e3000f]/95 backdrop-blur-sm shadow-md transform group-hover:scale-[1.03] transition-transform duration-240">
                                   <Play className="w-3 h-3 text-white fill-white ml-0.5" />
                                 </div>
                               </div>
                             )}
                           </div>
+</Morph>
 
                           <div className="flex-1">
-                            <span className="text-[10px] text-[#e3000f] font-black uppercase tracking-widest mb-1.5 block">
+                            <span className="text-xs max-md:text-sm text-accent font-semibold mb-1 block">
                               {item.category} • {item.location?.ward}
                             </span>
-                            <h3 className="font-bold text-base leading-snug text-black dark:text-white group-hover:text-[#e3000f] transition-colors mb-2">
-                              {item.headline}
+                            <h3 lang={langOf(item.headline)} className="font-bold text-base leading-snug max-md:leading-[1.45] max-md:line-clamp-3 text-fg group-hover:text-accent transition-colors mb-2">
+{item.headline}
                             </h3>
-                            <p className="text-xs text-gray-500 dark:text-gray-400">
-                              {formatArticleDate(item.createdAt)}
-                            </p>
+                            <p className="text-xs max-md:text-sm text-fg2">
+<StoryTime value={item.createdAt} />
+</p>
                           </div>
                         </Link>
                       </React.Fragment>
                     );
                   })
                 ) : (
-                  <p className="text-sm text-gray-400 italic bg-gray-50 dark:bg-[#111] p-6 rounded-xl border border-gray-100 dark:border-gray-800 text-center">
-                    No recent updates available.
+                  <p className="text-sm text-fg2 italic bg-page p-6 rounded-xl border border-line text-center">
+                    {selectedWard && selectedWard !== "All Places"
+                      ? `No recent updates from ${selectedWard} yet.`
+                      : "No recent updates available."}
                   </p>
                 )}
               </div>
@@ -498,9 +469,9 @@ export default async function Home({
           </div>
 
           {/* COLUMN 2: MORE STORIES */}
-          <div className="flex flex-col md:border-l md:border-gray-300 md:dark:border-gray-700 md:pl-8 lg:pl-12">
-            <div className="flex items-center gap-2 mb-6">
-              <h2 className="text-black dark:text-white font-black text-lg tracking-wide uppercase border-b-[3px] border-[#e3000f] pb-1">
+          <div className="flex flex-col md:border-l md:border-line md:pl-8 lg:pl-12">
+            <div className="flex items-center gap-2 mb-6 max-md:mb-5">
+              <h2 className="section-title">
                 More Stories
               </h2>
             </div>
@@ -526,59 +497,62 @@ export default async function Home({
                         )}
                         <Link
                           href={`/full-coverage/${item._id}`}
-                          className="group cursor-pointer flex gap-4 items-center mb-6 pb-6 border-b border-gray-100 dark:border-gray-800/60 last:border-0 last:mb-0 last:pb-0"
+                          className="group cursor-pointer flex gap-4 items-center mb-6 pb-6 max-md:pb-4 max-md:mb-4 max-md:items-start border-b border-line last:border-0 last:mb-0 last:pb-0"
                         >
-                          <div className="relative flex-shrink-0 overflow-hidden rounded-md shadow-sm">
+                          <Morph id={item._id} on={firstTime(item._id)}>
+<div className="relative flex-shrink-0 overflow-hidden rounded-xl ">
                             <Image
                               src={
                                 item.media?.[0]?.url ||
-                                "https://picsum.photos/200/150"
+                                "/placeholder.svg"
                               }
                               width={112}
                               height={80}
-                              className="w-28 h-20 object-cover transition-transform duration-500 group-hover:scale-105"
-                              alt="News thumbnail"
+                              className="w-28 h-20 max-md:h-21 object-cover transition-transform duration-240 ease-glide group-hover:scale-[1.03]"
+                              alt={item.headline}
                             />
                             {/* MORE STORIES PLAY ICON */}
                             {hasVideo && (
                               <div className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none">
-                                <div className="w-8 h-8 flex items-center justify-center rounded-full bg-[#e3000f]/95 backdrop-blur-sm shadow-md transform group-hover:scale-110 transition-transform duration-300">
+                                <div className="w-8 h-8 flex items-center justify-center rounded-full bg-[#e3000f]/95 backdrop-blur-sm shadow-md transform group-hover:scale-[1.03] transition-transform duration-240">
                                   <Play className="w-3 h-3 text-white fill-white ml-0.5" />
                                 </div>
                               </div>
                             )}
                           </div>
+</Morph>
 
                           <div className="flex-1">
-                            <span className="text-[9px] text-[#e3000f] font-black uppercase tracking-wider mb-1 block">
+                            <span className="text-xs max-md:text-sm text-accent font-semibold mb-1 block">
                               {item.category || "Latest"} •{" "}
                               {item.location?.ward}
                             </span>
-                            <h3 className="font-bold text-sm leading-snug line-clamp-2 text-black dark:text-white group-hover:text-[#e3000f] transition-colors mb-1.5">
-                              {item.headline}
+                            <h3 lang={langOf(item.headline)} className="font-bold text-sm max-md:text-base leading-snug max-md:leading-[1.45] line-clamp-2 max-md:line-clamp-3 text-fg group-hover:text-accent transition-colors mb-1">
+{item.headline}
                             </h3>
-                            <p className="text-[11px] text-gray-500 dark:text-gray-400">
-                              {formatArticleDate(item.createdAt)}
-                            </p>
+                            <p className="text-xs max-md:text-sm text-fg2">
+<StoryTime value={item.createdAt} />
+</p>
                           </div>
                         </Link>
                       </React.Fragment>
                     );
                   })
                 ) : (
-                  <p className="text-sm text-gray-400 italic">
+                  <p className="rounded-xl border border-line bg-tile p-6 text-center text-sm text-fg2">
                     More stories coming soon! Stay tuned for the latest updates.
                   </p>
                 )}
               </div>
             </PageTransition>
           </div>
+          
 
           {/* COLUMN 3: EDITOR'S PICK */}
-          <div className="flex flex-col lg:border-l lg:border-gray-300 lg:dark:border-gray-700 lg:pl-12">
-            <div className="flex items-center gap-2 mb-6">
-              <h2 className="text-black dark:text-white font-black text-lg tracking-wide uppercase border-b-[3px] border-[#e3000f] pb-1">
-                Editor's Pick
+          <div className="flex flex-col lg:border-l lg:border-line lg:pl-12">
+            <div className="flex items-center gap-2 mb-6 max-md:mb-5">
+              <h2 className="section-title">
+                Editor&apos;s Pick
               </h2>
             </div>
 
@@ -603,47 +577,49 @@ export default async function Home({
                         )}
                         <Link
                           href={`/full-coverage/${item._id}`}
-                          className="group cursor-pointer flex gap-4 items-center mb-6 pb-6 border-b border-gray-100 dark:border-gray-800/60 last:border-0 last:mb-0 last:pb-0"
+                          className="group cursor-pointer flex gap-4 items-center mb-6 pb-6 max-md:pb-4 max-md:mb-4 max-md:items-start border-b border-line last:border-0 last:mb-0 last:pb-0"
                         >
-                          <div className="relative flex-shrink-0 overflow-hidden rounded-md shadow-sm">
+                          <Morph id={item._id} on={firstTime(item._id)}>
+<div className="relative flex-shrink-0 overflow-hidden rounded-xl ">
                             <Image
                               src={
                                 item.media?.[0]?.url ||
-                                "https://picsum.photos/200/150"
+                                "/placeholder.svg"
                               }
                               width={112}
                               height={80}
-                              className="w-28 h-20 object-cover transition-transform duration-500 group-hover:scale-105"
-                              alt="News thumbnail"
+                              className="w-28 h-20 max-md:h-21 object-cover transition-transform duration-240 ease-glide group-hover:scale-[1.03]"
+                              alt={item.headline}
                             />
                             {/* EDITORS PICK PLAY ICON */}
                             {hasVideo && (
                               <div className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none">
-                                <div className="w-8 h-8 flex items-center justify-center rounded-full bg-[#e3000f]/95 backdrop-blur-sm shadow-md transform group-hover:scale-110 transition-transform duration-300">
+                                <div className="w-8 h-8 flex items-center justify-center rounded-full bg-[#e3000f]/95 backdrop-blur-sm shadow-md transform group-hover:scale-[1.03] transition-transform duration-240">
                                   <Play className="w-3 h-3 text-white fill-white ml-0.5" />
                                 </div>
                               </div>
                             )}
                           </div>
+</Morph>
 
                           <div className="flex-1">
-                            <span className="text-[9px] text-[#e3000f] font-black uppercase tracking-wider mb-1 block">
+                            <span className="text-xs max-md:text-sm text-accent font-semibold mb-1 block">
                               {item.category || "Latest"} •{" "}
                               {item.location?.ward}
                             </span>
-                            <h3 className="font-bold text-sm leading-snug line-clamp-2 text-black dark:text-white group-hover:text-[#e3000f] transition-colors mb-1.5">
-                              {item.headline}
+                            <h3 lang={langOf(item.headline)} className="font-bold text-sm max-md:text-base leading-snug max-md:leading-[1.45] line-clamp-2 max-md:line-clamp-3 text-fg group-hover:text-accent transition-colors mb-1">
+{item.headline}
                             </h3>
-                            <p className="text-[11px] text-gray-500 dark:text-gray-400">
-                              {formatArticleDate(item.createdAt)}
-                            </p>
+                            <p className="text-xs max-md:text-sm text-fg2">
+<StoryTime value={item.createdAt} />
+</p>
                           </div>
                         </Link>
                       </React.Fragment>
                     );
                   })
                 ) : (
-                  <p className="text-sm text-gray-400 italic">
+                  <p className="text-sm text-fg2 italic">
                     Editor's picks coming soon!
                   </p>
                 )}
@@ -655,6 +631,23 @@ export default async function Home({
 
       {/* --- INJECTED SHOWS SECTION --- */}
       <ShowsSection />
+    </div>
+  );
+}
+
+const POPULAR = ["Local", "Crime", "Politics", "Sports", "Business"];
+
+function EmptySection({ name }: { name?: string }) {
+  return (
+    <div className="flex h-full min-h-72 flex-col items-center justify-center rounded-2xl border border-line bg-tile p-8 text-center">
+      <h2 className="text-xl font-bold text-fg">{name ? `No ${name} stories yet` : "No stories to show right now"}</h2>
+      <p className="mt-2 text-sm text-fg2">{name ? "New stories appear here as soon as they are published. Meanwhile, try:" : "Our news server may be waking up. Try again in a minute."}</p>
+      <div className="mt-6 flex flex-wrap justify-center gap-2">
+        <Link href="/" className="flex h-11 items-center rounded-full bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-deep">Latest news</Link>
+        {POPULAR.filter((c) => c !== name).slice(0, 4).map((c) => (
+          <Link key={c} href={`/?category=${c}`} className="flex h-11 items-center rounded-full bg-fill px-5 text-sm font-semibold text-fg hover:bg-fill-strong">{c}</Link>
+        ))}
+      </div>
     </div>
   );
 }

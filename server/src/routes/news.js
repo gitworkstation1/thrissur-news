@@ -63,8 +63,9 @@ router.get('/', async (req, res) => {
     
     // --- 🛡️ APPLIED REGEX SANITIZER ---
     if (search) {
-      const safeSearch = escapeRegex(search);
-      query.headline = { $regex: safeSearch, $options: 'i' }; 
+      // Looks in the headline, the story, the section and the place
+      const match = { $regex: escapeRegex(String(search).trim().slice(0, 100)), $options: 'i' };
+      query.$or = ['headline', 'body', 'category', 'location.ward', 'location.landmark'].map((field) => ({ [field]: match }));
     }
     
     if (isBreaking === 'true') {
@@ -108,7 +109,8 @@ router.get('/', async (req, res) => {
     res.json({
       articles: formattedArticles,
       totalPages: Math.ceil(total / safeLimit),
-      currentPage: safePage
+      currentPage: safePage,
+      total
     });
 
   } catch (error) {
@@ -276,4 +278,4 @@ router.delete('/:id', requireAdmin, async (req, res) => {
   }
 });
 
-module.exports = router;
+module.exports = router;

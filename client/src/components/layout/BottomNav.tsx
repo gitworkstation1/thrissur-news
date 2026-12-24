@@ -1,8 +1,9 @@
 "use client";
-import { useState, useEffect } from "react";
+import { announce } from "@/lib/navigate";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Home, Search, PlaySquare, User, Globe } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { SOCIAL_LINKS } from "@/lib/site";
 
 // --- ORIGINAL FULL-COLOR BRAND ICONS ---
 
@@ -51,9 +52,56 @@ const Threads = ({ className }: { className?: string }) => (
   </svg>
 );
 
+// --- DOCK ICONS: one family, 24px, rounded 1.8px lines. The selected one is filled. ---
+type IconProps = { filled?: boolean };
+const Glyph = ({ children }: { children: React.ReactNode }) => (
+  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
+    {children}
+  </svg>
+);
+const HomeIcon = ({ filled }: IconProps) => (
+  <Glyph>
+    <path d="M3.8 10.9c0-.8.35-1.5.95-2l5.6-4.65a2.6 2.6 0 0 1 3.3 0l5.6 4.65c.6.5.95 1.2.95 2v6.3a3 3 0 0 1-3 3H6.8a3 3 0 0 1-3-3Z" fill={filled ? "currentColor" : "none"} />
+    <path d="M9.4 15.6c1.5 1.1 3.7 1.1 5.2 0" stroke={filled ? "var(--dock-active)" : "currentColor"} />
+  </Glyph>
+);
+const SearchIcon = ({ filled }: IconProps) => (
+  <Glyph>
+    <circle cx="11" cy="11" r="6.8" fill={filled ? "currentColor" : "none"} fillOpacity=".28" />
+    <path d="m16.2 16.2 4 4" strokeWidth={filled ? 2.6 : 1.8} />
+  </Glyph>
+);
+// A tall phone-shaped video with the next one peeking in behind it
+const ShortsIcon = ({ filled }: IconProps) => (
+  <Glyph>
+    <rect x="4" y="3.4" width="11.6" height="17.2" rx="3.6" fill={filled ? "currentColor" : "none"} />
+    <path d="M18.8 6.6c.85.55 1.4 1.5 1.4 2.6v5.6c0 1.1-.55 2.05-1.4 2.6" />
+    <path d="M8.5 9.7v4.6c0 .5.55.8.98.54l3.7-2.3a.64.64 0 0 0 0-1.08l-3.7-2.3a.64.64 0 0 0-.98.54Z" fill={filled ? "var(--dock-active)" : "currentColor"} stroke="none" />
+  </Glyph>
+);
+const ConnectIcon = ({ filled }: IconProps) => (
+  <Glyph>
+    <path d="M12 3.8c-4.7 0-8.4 3.3-8.4 7.5 0 2.3 1.1 4.3 2.9 5.7l-.5 2.5c-.1.6.5 1 1 .8l2.8-1.3c.7.15 1.4.2 2.2.2 4.7 0 8.4-3.4 8.4-7.9S16.700 3.800 12 3.800Z" fill={filled ? "currentColor" : "none"} />
+    <path d="M8.300 11.500h.01M12 11.500h.01M15.700 11.500h.01" strokeWidth="2.300" stroke={filled ? "var(--dock-active)" : "currentColor"} />
+  </Glyph>
+);
+const SavedIcon = ({ filled }: IconProps) => (
+  <Glyph>
+    <path d="M6 6.800a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v12.100c0 .95-1.050 1.500-1.820.95l-3.250-2.350a1.600 1.600 0 0 0-1.870 0l-3.250 2.350A1.150 1.150 0 0 1 6 18.900Z" fill={filled ? "currentColor" : "none"} />
+  </Glyph>
+);
+
 export default function BottomNav() {
   const pathname = usePathname();
   const [showSocials, setShowSocials] = useState(false);
+  const router = useRouter();
+  const [swipe, setSwipe] = useState<number | null>(null); // item under the finger while sliding
+  const [going, setGoing] = useState<number | null>(null); // item just chosen, until its page opens
+  const dockRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; x: number; moved: boolean; index: number } | null>(null);
+  const swallowClick = useRef(false);
+
+  useEffect(() => setGoing(null), [pathname]);
 
   // Hide BottomNav entirely if on flash-read route
   const isFlashReadPage = pathname.includes("/quick-read");
@@ -86,96 +134,141 @@ export default function BottomNav() {
     return null;
   }
 
-  const navItems = [
-    { name: "HOME", path: "/", icon: Home },
-    { name: "SEARCH", path: "/search", icon: Search },
-    { name: "SHORTS", path: "/shorts", icon: PlaySquare },
-    { name: "CONNECT", action: "toggleSocials", icon: Globe },
-    { name: "ADMIN", path: "/dashboard", icon: User },
+  // Each icon uses your page from SOCIAL_LINKS (lib/site.ts) and falls back to the original link until you fill it in
+  const socials = [
+    { key: "whatsapp", url: SOCIAL_LINKS.whatsapp || "https://wa.me/", label: "WhatsApp", Icon: WhatsApp, cls: "" },
+    { key: "youtube", url: SOCIAL_LINKS.youtube || "https://youtube.com", label: "YouTube", Icon: Youtube, cls: "" },
+    { key: "instagram", url: SOCIAL_LINKS.instagram || "https://instagram.com", label: "Instagram", Icon: Instagram, cls: "" },
+    { key: "x", url: SOCIAL_LINKS.x || "https://twitter.com", label: "X", Icon: XLogo, cls: "text-fg" },
+    { key: "facebook", url: SOCIAL_LINKS.facebook || "https://facebook.com", label: "Facebook", Icon: Facebook, cls: "" },
+    { key: "threads", url: SOCIAL_LINKS.threads || "https://threads.net", label: "Threads", Icon: Threads, cls: "text-fg" },
   ];
 
+  const navItems: { name: string; path?: string; Icon: (p: IconProps) => React.ReactNode }[] = [
+    { name: "Home", path: "/", Icon: HomeIcon },
+    { name: "Search", path: "/search", Icon: SearchIcon },
+    { name: "Shorts", path: "/shorts", Icon: ShortsIcon },
+    { name: "Connect", Icon: ConnectIcon },
+    { name: "Saved", path: "/saved", Icon: SavedIcon },
+  ];
+
+  const here = showSocials ? 3 : navItems.findIndex((item) => item.path === pathname);
+  const active = swipe ?? going ?? here;
+
+  const open = (index: number) => {
+    const item = navItems[index];
+    if (!item.path) return setShowSocials((s) => !s);
+    setShowSocials(false);
+    if (item.path === pathname) return window.scrollTo({ top: 0, behavior: "smooth" });
+    setGoing(index); // the highlight moves at once, without waiting for the page
+    announce(item.path);
+    router.push(item.path);
+  };
+
+  // Slide a finger along the bar: the highlight follows, lifting the finger opens that item
+  const indexAt = (x: number) => {
+    const box = dockRef.current!.getBoundingClientRect();
+    return Math.min(navItems.length - 1, Math.max(0, Math.floor(((x - box.left) / box.width) * navItems.length)));
+  };
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    drag.current = { id: e.pointerId, x: e.clientX, moved: false, index: -1 };
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    if (!d.moved) {
+      if (Math.abs(e.clientX - d.x) < 10) return;
+      d.moved = true;
+      dockRef.current?.setPointerCapture(e.pointerId);
+    }
+    const index = indexAt(e.clientX);
+    if (index === d.index) return;
+    if (d.index !== -1) navigator.vibrate?.(8);
+    d.index = index;
+    setSwipe(index);
+  };
+  const endDrag = (e: React.PointerEvent, choose: boolean) => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d?.moved) return;
+    setSwipe(null);
+    swallowClick.current = true;
+    setTimeout(() => { swallowClick.current = false; }, 60);
+    if (choose && d.index >= 0) {
+      if (navItems[d.index].path === pathname) return; // came back to where it started
+      open(d.index);
+    }
+  };
 
   return (
-    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 w-[95%] max-w-md md:hidden z-[60]">
+    <nav aria-label="Quick navigation" className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 w-[95%] max-w-md md:hidden z-[99]">
       {/* SOLID SOCIALS POPUP */}
       <div
-        className={`absolute left-1/2 -translate-x-1/2 grid grid-cols-3 gap-x-8 gap-y-6 place-items-center bg-white dark:bg-[#111] border border-gray-200 dark:border-gray-800 shadow-2xl rounded-3xl px-8 py-6 transition-all duration-400 ease-out origin-bottom w-max ${showSocials
-            ? 'bottom-[125%] opacity-100 scale-100'
-            : 'bottom-1/2 opacity-0 scale-50 pointer-events-none'
-          }`}
+        inert={!showSocials}
+        className={`absolute bottom-[125%] left-1/2 -translate-x-1/2 grid grid-cols-3 gap-2 place-items-center bg-tile border border-line shadow-2xl rounded-3xl p-4 transition duration-240 ease-glide origin-bottom w-max ${showSocials
+ ? 'opacity-100 scale-100'
+            : 'opacity-0 scale-75 translate-y-6 pointer-events-none'
+ }`}
       >
-        <a href="https://wa.me/" target="_blank" rel="noreferrer" className="transition-all hover:scale-110 hover:opacity-80 active:scale-95">
-          <WhatsApp className="w-[24px] h-[24px]" />
-        </a>
-        <a href="https://youtube.com" target="_blank" rel="noreferrer" className="transition-all hover:scale-110 hover:opacity-80 active:scale-95">
-          <Youtube className="w-[24px] h-[24px]" />
-        </a>
-        <a href="https://instagram.com" target="_blank" rel="noreferrer" className="transition-all hover:scale-110 hover:opacity-80 active:scale-95">
-          <Instagram className="w-[24px] h-[24px]" />
-        </a>
-        <a href="https://twitter.com" target="_blank" rel="noreferrer" className="text-slate-900 dark:text-white transition-all hover:scale-110 hover:opacity-80 active:scale-95">
-          <XLogo className="w-[24px] h-[24px]" />
-        </a>
-        <a href="https://facebook.com" target="_blank" rel="noreferrer" className="transition-all hover:scale-110 hover:opacity-80 active:scale-95">
-          <Facebook className="w-[24px] h-[24px]" />
-        </a>
-        <a href="https://threads.net" target="_blank" rel="noreferrer" className="text-slate-900 dark:text-white transition-all hover:scale-110 hover:opacity-80 active:scale-95">
-          <Threads className="w-[24px] h-[24px]" />
-        </a>
+        {socials.map(({ key, url, label, Icon, cls }) => (
+          <a key={key} href={url} target="_blank" rel="noopener noreferrer" aria-label={label} className={`${cls} flex h-14 w-20 items-center justify-center rounded-xl bg-fill transition hover:scale-[1.03] hover:opacity-80 active:scale-95`}>
+            <Icon className="w-[24px] h-[24px]" />
+          </a>
+        ))}
       </div>
 
-      {/* SOLID BOTTOM DOCK */}
-      <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-gray-800 shadow-xl rounded-full px-2 py-3.5 transition-colors duration-300">
-        <div className="flex items-center justify-between">
-          {navItems.map((item) => {
-            const isActive = pathname === item.path || (item.action === "toggleSocials" && showSocials);
-            const Icon = item.icon;
-
-            const InnerContent = (
+      {/* FLOATING DOCK: only the selected item shows its name */}
+      <div className="rounded-full border border-line bg-tile p-1.5 shadow-float [--dock-active:var(--color-brand)]">
+        <div
+          ref={dockRef}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={(e) => endDrag(e, true)}
+          onPointerCancel={(e) => endDrag(e, false)}
+          onClickCapture={(e) => { if (swallowClick.current) { e.preventDefault(); e.stopPropagation(); } }}
+          onDragStart={(e) => e.preventDefault()}
+          className="relative flex touch-none select-none items-center"
+        >
+          {/* The highlight: 2.1 parts wide out of 6.1 */}
+          <span
+            aria-hidden="true"
+            className={`dock-spring absolute inset-y-0 left-0 rounded-full bg-brand ${active < 0 ? "scale-75 opacity-0" : ""}`}
+            style={{ width: `${(2.1 / 6.1) * 100}%`, translate: `${(Math.max(0, active) / 2.1) * 100}% 0` }}
+          />
+          {navItems.map((item, index) => {
+            const selected = index === active;
+            const inner = (
               <>
-                <Icon
-                  className={`w-6 h-6 transition-all duration-300 ${isActive ? "stroke-[2.5px]" : "stroke-2"
-                    }`}
-                />
-                <span
-                  className={`text-[9px] tracking-wider transition-all duration-300 ${isActive ? "font-black opacity-100" : "font-semibold opacity-0 h-0"
-                    }`}
-                >
-                  {item.name}
+                <span className={`transition-transform duration-240 ease-glide ${selected && swipe !== null ? "scale-115" : ""}`}><item.Icon filled={selected} /></span>
+                <span className={`overflow-hidden whitespace-nowrap text-sm font-semibold transition-[max-width,opacity] duration-240 ease-glide ${selected ? "max-w-20 opacity-100" : "max-w-0 opacity-0"}`}>
+                  <span className="pl-2">{item.name}</span>
                 </span>
               </>
             );
-
-            const baseClasses = `flex flex-col items-center justify-center gap-1 transition-all duration-300 flex-1 ${isActive
-                ? "text-[#e3000f] -translate-y-1 drop-shadow-md"
-                : "text-slate-900 dark:text-gray-100 hover:text-black dark:hover:text-white"
-              }`;
-
-            if (item.action === "toggleSocials") {
-              return (
-                <button
-                  key={item.name}
-                  onClick={() => setShowSocials(!showSocials)}
-                  className={baseClasses}
-                >
-                  {InnerContent}
-                </button>
-              );
-            }
-
-            return (
+            const classes = `dock-item relative flex h-12 min-w-0 basis-0 items-center justify-center rounded-full ${selected ? "text-white" : "text-fg"}`;
+            const style = { flexGrow: selected ? 2.1 : active < 0 ? 1.22 : 1 };
+            return item.path ? (
               <Link
                 key={item.name}
-                href={item.path as string}
-                onClick={() => setShowSocials(false)}
-                className={baseClasses}
+                href={item.path}
+                draggable={false}
+                aria-label={item.name}
+                aria-current={pathname === item.path ? "page" : undefined}
+                onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); open(index); }}
+                className={classes}
+                style={style}
               >
-                {InnerContent}
+                {inner}
               </Link>
+            ) : (
+              <button key={item.name} type="button" aria-label={item.name} aria-expanded={showSocials} onClick={() => open(index)} className={classes} style={style}>
+                {inner}
+              </button>
             );
           })}
         </div>
       </div>
-    </div>
+    </nav>
   );
 }

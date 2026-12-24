@@ -1,13 +1,6 @@
 // server/src/models/Advertisement.js
 const mongoose = require('mongoose');
 
-const THRISSUR_WARDS = [
-  "Thrissur Central", "East Fort", "Viyyur", "Ollur", 
-  "Cheruthuruthy", "Kodungallur", "Guruvayur", "Puthukkad",
-  "Chavakkad", "Kunnamkulam", "Wadakkanchery", "Anthikkad",
-  "All Places", ""
-];
-
 const advertisementSchema = new mongoose.Schema({
   headline: { 
     type: String, 
@@ -28,7 +21,7 @@ const advertisementSchema = new mongoose.Schema({
     default: 'published'
   },
   location: {
-    ward: { type: String, required: false, enum: THRISSUR_WARDS },
+    ward: { type: String, required: false, trim: true }, // any place made in the Territory Manager
     landmark: { 
       type: String,
       trim: true,
@@ -36,7 +29,7 @@ const advertisementSchema = new mongoose.Schema({
     }
   },
   media: [{
-    type: { type: String, enum: ['image', 'video'], default: 'image' },
+    type: { type: String, enum: ['image', 'video', 'youtube-short'], default: 'image' },
     url: { 
       type: String, 
       required: [true, 'Media URL is required'],

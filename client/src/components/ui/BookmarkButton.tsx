@@ -2,58 +2,43 @@
 import { useState, useEffect } from "react";
 import { Bookmark } from "lucide-react";
 import { Article } from "@/lib/types";
+import { BOOKMARKS_EVENT, isBookmarked as checkSaved, toggleBookmark } from "@/lib/bookmarks";
 
 interface BookmarkButtonProps {
   className?: string;
-  article: Article; // ✅ Fixed: Define the contract so TypeScript knows what data is coming in
+  article: Article;
 }
 
 export default function BookmarkButton({ className, article }: BookmarkButtonProps) {
   const [isBookmarked, setIsBookmarked] = useState(false);
 
-  // ✅ Read from local storage when the page loads
+  // Stay in sync when the same story is saved/removed elsewhere on the page or on the Saved page
   useEffect(() => {
-    const saved = localStorage.getItem("thrissur_news_bookmarks");
-    if (saved) {
-      const bookmarks: Article[] = JSON.parse(saved);
-      // Check if this specific article id exists in our saved array
-      const exists = bookmarks.some((item) => item._id === article._id);
-      setIsBookmarked(exists);
-    }
+    const sync = () => setIsBookmarked(checkSaved(article._id));
+    sync();
+    window.addEventListener(BOOKMARKS_EVENT, sync);
+    return () => window.removeEventListener(BOOKMARKS_EVENT, sync);
   }, [article._id]);
 
-  const toggleBookmark = (e: React.MouseEvent) => {
+  const handleClick = (e: React.MouseEvent) => {
     e.preventDefault();
-    e.stopPropagation(); 
-
-    // ✅ Write changes back to local storage
-    const saved = localStorage.getItem("thrissur_news_bookmarks");
-    let bookmarks: Article[] = saved ? JSON.parse(saved) : [];
-
-    if (isBookmarked) {
-      // Remove the article if it's already there
-      bookmarks = bookmarks.filter((item) => item._id !== article._id);
-    } else {
-      // Save the entire article object so we can show it later on a "Saved Stories" page
-      bookmarks.push(article);
-    }
-
-    localStorage.setItem("thrissur_news_bookmarks", JSON.stringify(bookmarks));
-    setIsBookmarked(!isBookmarked);
+    e.stopPropagation();
+    setIsBookmarked(toggleBookmark(article));
   };
 
   return (
-    <button 
-      onClick={toggleBookmark}
-      className={`group flex items-center justify-center transition-all duration-300 active:scale-75 ${className}`}
-      aria-label="Save for later"
+    <button
+      onClick={handleClick}
+      className={`group flex items-center justify-center transition duration-[120ms] active:scale-90 ${className ?? ""}`}
+      aria-label={isBookmarked ? "Remove from saved" : "Save for later"}
+      aria-pressed={isBookmarked}
     >
-      <Bookmark 
-        className={`transition-all duration-300 ${
-          isBookmarked 
-            ? "fill-[#e3000f] text-[#e3000f] w-5 h-5" 
-            : "text-gray-800 group-hover:text-black dark:text-white dark:group-hover:text-gray-200 stroke-[2px] w-[18px] h-[18px]"
-        }`} 
+      <Bookmark
+        className={`transition-colors duration-200 ${
+ isBookmarked
+ ? "fill-[#e3000f] text-accent w-5 h-5"
+ : "text-gray-800 group-hover:text-black dark:text-white dark:group-hover:text-gray-200 stroke-[2px] w-[18px] h-[18px]"
+ }`}
       />
     </button>
   );

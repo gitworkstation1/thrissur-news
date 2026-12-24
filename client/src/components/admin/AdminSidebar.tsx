@@ -1,229 +1,106 @@
 "use client";
-
-import { useState, useEffect } from "react";
-import { createPortal } from "react-dom"; 
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import {
-  Newspaper,
-  Megaphone,
-  PenTool,
-  MapPin,
-  Feather,
-  LayoutDashboard,
-  Users,
-  Settings,
-  LogOut,
-  ChevronRight,
-  X,
-  Layers // ⚡ NEW: Imported Layers icon for the categories button
-} from "lucide-react";
+import { ChartColumn, ExternalLink, Feather, Layers, LogOut, MapPin, Megaphone, Menu, Newspaper, PenTool, Settings, Users, X } from "lucide-react";
+import { hrefFor, type View } from "./nav";
+import { useAdmin } from "./ui";
 
-// ⚡ UPDATED: Added "categories" to the typescript interfaces
-interface AdminSidebarProps {
-  // ⚡ ADD "settings" to the end of both of these types:
-  currentView: "library" | "compose" | "ads" | "obituary" | "staff" | "categories" | "settings";
-  setCurrentView: (view: "library" | "compose" | "ads" | "obituary" | "staff" | "categories" | "settings") => void;
-  startNewPost: (mode?: "news" | "ad" | "obituary") => void;
-}
+export const TITLES: Partial<Record<View, string>> = {
+  library: "Content Library", ads: "Ads Manager", compose: "Compose Story", obituary: "Compose Obituary", staff: "Staff Directory",
+  categories: "Category Manager", regions: "Territory Manager", analytics: "Analytics Hub", settings: "App Settings", edit: "Edit Story", ad: "Ad",
+};
+const ITEMS: [View, typeof Newspaper][] = [
+  ["library", Newspaper], ["ads", Megaphone], ["compose", PenTool], ["obituary", Feather], ["staff", Users], ["categories", Layers], ["regions", MapPin],
+];
+const MORE: [View, typeof Newspaper][] = [["analytics", ChartColumn], ["settings", Settings]];
 
-export default function AdminSidebar({
-  currentView,
-  setCurrentView,
-  startNewPost,
-}: AdminSidebarProps) {
+const row = "relative flex h-12 w-full items-center gap-3 rounded-xl px-4 text-[15px] font-medium transition-colors duration-[120ms] focus-visible:outline-white/70";
+const quiet = "text-white/65 hover:bg-white/5 hover:text-white";
+
+export default function AdminSidebar({ view, go }: { view: View; go: (view: View) => void }) {
   const router = useRouter();
-  const [isOpen, setIsOpen] = useState(false);
-  const [mounted, setMounted] = useState(false); 
+  const { toast } = useAdmin();
+  const [open, setOpen] = useState(false);
+  const nav = useRef<HTMLElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const [mark, setMark] = useState<number | null>(null); // where the highlight sits
+  const current: View = view === "edit" ? "library" : view === "ad" ? "ads" : view;
 
-  // ⚡ UPDATED: Added "categories" here too
-  const handleSelectView = (view: "library" | "compose" | "ads" | "obituary" | "staff" | "categories") => {
-    setCurrentView(view);
-    setIsOpen(false);
-  };
+  useLayoutEffect(() => {
+    const on = nav.current?.querySelector<HTMLElement>("[aria-current='page']");
+    setMark(on ? on.offsetTop : null);
+  }, [current]);
 
-  const handleStartNewPost = (mode: "news" | "ad" | "obituary") => {
-    startNewPost(mode);
-    setIsOpen(false);
-  };
+  useEffect(() => {
+    if (!open) return;
+    document.body.style.overflow = "hidden";
+    nav.current?.querySelector<HTMLElement>("[aria-current='page']")?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); opener.current?.focus(); } };
+    window.addEventListener("keydown", onKey);
+    return () => { document.body.style.overflow = ""; window.removeEventListener("keydown", onKey); };
+  }, [open]);
 
-  const handleLogout = async () => {
+  const logout = async () => {
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      const res = await fetch("/api/auth/logout", { method: "POST" });
+      if (!res.ok) throw new Error();
       router.push("/login");
       router.refresh();
-    } catch (err) {
-      console.error("Logout failed", err);
+    } catch {
+      toast("Couldn't log you out. Try again.", { bad: true });
     }
   };
 
-  useEffect(() => {
-    if (isOpen) document.body.style.overflow = "hidden";
-    else document.body.style.overflow = "unset";
-    return () => { document.body.style.overflow = "unset"; };
-  }, [isOpen]);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  const mobileMenuButton = (
-    <button
-      onClick={() => setIsOpen(true)}
-      className={`lg:hidden fixed bottom-92 left-0 z-[99999] py-4 pr-2 pl-1 bg-[#0f172a]/95 backdrop-blur-md text-white rounded-r-xl shadow-[4px_0_24px_rgba(0,0,0,0.4)] border border-l-0 border-slate-700/50 flex items-center justify-center transition-all duration-300 hover:pr-3 hover:bg-[#0f172a] ${
-        isOpen ? "-translate-x-full opacity-0" : "translate-x-0 opacity-100"
-      }`}
-    >
-      <ChevronRight className="w-6 h-6 text-slate-300" />
-    </button>
-  );
+  // Real links: they open in a new tab with Ctrl/Cmd, and still work while the page is loading
+  const item = ([to, Icon]: [View, typeof Newspaper]) => {
+    const on = current === to;
+    return (
+      <a key={to} href={hrefFor(to)} aria-current={on ? "page" : undefined} className={`${row} ${on ? "text-white" : quiet}`}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+          e.preventDefault();
+          setOpen(false);
+          go(to);
+        }}>
+        <Icon className={`h-5 w-5 shrink-0 ${on ? "text-[#ff5247]" : ""}`} />{TITLES[to]}
+      </a>
+    );
+  };
 
   return (
     <>
-      {mounted ? createPortal(mobileMenuButton, document.body) : null}
+      <div className="fixed inset-x-0 top-0 z-40 flex h-14 items-center gap-1 bg-[#161618] pl-1.5 pr-4 text-white lg:hidden">
+        <button ref={opener} type="button" onClick={() => setOpen(true)} aria-label="Open dashboard menu" aria-expanded={open} className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10">
+          <Menu className="h-6 w-6" />
+        </button>
+        <span className="text-lg font-bold tracking-tight">Fides<span className="text-[#ff5247]">News</span></span>
+      </div>
 
-      {/* Frosted Glass Overlay */}
-      {isOpen && (
-        <div
-          className="lg:hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-[99998] animate-in fade-in duration-300"
-          onClick={() => setIsOpen(false)}
-        />
-      )}
+      <div aria-hidden="true" onClick={() => setOpen(false)} className={`fixed inset-0 z-50 bg-black/60 transition-opacity duration-240 lg:hidden ${open ? "opacity-100" : "pointer-events-none opacity-0"}`} />
 
-      {/* The Sidebar */}
-      <aside className={`fixed inset-y-0 left-0 w-64 bg-[#0f172a] text-slate-300 flex flex-col z-[99999] shadow-2xl transition-transform duration-300 ease-in-out ${isOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
-        
-        {/* Header with Mobile Close Button */}
-        <div className="p-6 mb-2 flex items-start justify-between shrink-0">
+      <aside className={`fixed inset-y-0 left-0 z-[55] flex w-64 flex-col bg-[#161618] transition-[translate,visibility] duration-240 ease-swift ${open ? "translate-x-0" : "invisible -translate-x-full lg:visible lg:translate-x-0"}`}>
+        <div className="flex shrink-0 items-start justify-between p-6 pb-4">
           <div>
-            <h2 className="text-2xl font-bold text-white tracking-tight">
-              Fides<span className="text-red-600">News</span>
-            </h2>
-            <p className="text-[10px] text-slate-500 uppercase tracking-widest font-bold mt-1">
-              Command Center
-            </p>
+            <p className="text-2xl font-bold tracking-tight text-white">Fides<span className="text-[#ff5247]">News</span></p>
+            <p className="mt-1 text-sm text-white/60">Command Center</p>
           </div>
-          <button 
-            onClick={() => setIsOpen(false)}
-            className="lg:hidden p-2 text-slate-400 hover:text-white bg-white/5 rounded-lg active:scale-95 transition-transform"
-          >
-            <X className="w-5 h-5 shrink-0" />
+          <button type="button" onClick={() => setOpen(false)} aria-label="Close dashboard menu" className="-mr-2 grid h-11 w-11 place-items-center rounded-full text-white/65 hover:bg-white/10 hover:text-white lg:hidden">
+            <X className="h-5 w-5" />
           </button>
         </div>
-
-        {/* Navigation List (Scrollable on small phones) */}
-        <nav className="flex-1 px-4 space-y-2 overflow-y-auto custom-scrollbar pb-4">
-          <button
-            onClick={() => handleSelectView("library")}
-            className={`w-full flex items-center gap-3 px-4 py-3 font-medium rounded-xl transition-all ${
-              currentView === "library"
-                ? "bg-red-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-white hover:bg-white/5"
-            }`}
-          >
-            <Newspaper className="w-5 h-5 shrink-0" />
-            <span>Content Library</span>
-          </button>
-
-          <button
-            onClick={() => handleSelectView("ads")}
-            className={`w-full flex items-center gap-3 px-4 py-3 font-medium rounded-xl transition-all ${
-              currentView === "ads"
-                ? "bg-red-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-white hover:bg-white/5"
-            }`}
-          >
-            <Megaphone className="w-5 h-5 shrink-0" />
-            <span>Ads Manager</span>
-          </button>
-
-          <button
-            onClick={() => handleStartNewPost("news")}
-            className={`w-full flex items-center gap-3 px-4 py-3 font-medium rounded-xl transition-all ${
-              currentView === "compose"
-                ? "bg-red-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-white hover:bg-white/5"
-            }`}
-          >
-            <PenTool className="w-5 h-5 shrink-0" />
-            <span>Compose Story</span>
-          </button>
-
-          <button
-            onClick={() => handleStartNewPost("obituary")}
-            className={`w-full flex items-center gap-3 px-4 py-3 font-medium rounded-xl transition-all ${
-              currentView === "obituary"
-                ? "bg-red-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-white hover:bg-white/5"
-            }`}
-          >
-            <Feather className="w-5 h-5 shrink-0" />
-            <span>Compose Obituary</span>
-          </button>
-
-          <button
-            onClick={() => handleSelectView("staff")}
-            className={`w-full flex items-center gap-3 px-4 py-3 font-medium rounded-xl transition-all ${
-              currentView === "staff"
-                ? "bg-red-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-white hover:bg-white/5"
-            }`}
-          >
-            <Users className="w-5 h-5 shrink-0" />
-            <span>Staff Directory</span>
-          </button>
-
-          {/* ⚡ NEW: Category Manager Menu Item */}
-          <button
-            onClick={() => handleSelectView("categories")}
-            className={`w-full flex items-center gap-3 px-4 py-3 font-medium rounded-xl transition-all ${
-              currentView === "categories"
-                ? "bg-red-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-white hover:bg-white/5"
-            }`}
-          >
-            <Layers className="w-5 h-5 shrink-0" />
-            <span>Category Manager</span>
-          </button>
-
-          <Link
-            href="/dashboard/regions"
-            onClick={() => setIsOpen(false)}
-            className="w-full flex items-center gap-3 px-4 py-3 text-slate-400 hover:text-white hover:bg-white/5 font-medium rounded-xl transition-all"
-          >
-            <MapPin className="w-5 h-5 shrink-0" />
-            <span>Territory Manager</span>
-          </Link>
-
-          <div className="my-4 border-t border-white/10" />
-
-          <button className="w-full flex items-center gap-3 px-4 py-3 text-slate-400 hover:text-white hover:bg-white/5 font-medium rounded-xl transition-all opacity-60 cursor-not-allowed">
-            <LayoutDashboard className="w-5 h-5 shrink-0" />
-            <span>Analytics Hub</span>
-          </button>
-          
-          <button
-  // ⚡ ADD THIS ONCLICK HANDLER
-  onClick={() => setCurrentView("settings")} 
-  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${
-    currentView === "settings"
-      ? "bg-red-600 text-white shadow-md" // Highlight red when active
-      : "text-gray-400 hover:text-white hover:bg-white/5" // Dim when inactive
-  }`}
->
-  <Settings className="w-5 h-5" />
-  <span className="font-bold text-sm">App Settings</span>
-</button>
+        <nav ref={nav} aria-label="Dashboard" className="relative flex-1 space-y-1 overflow-y-auto px-4 pb-4">
+          {mark !== null && (
+            <span aria-hidden="true" className="absolute inset-x-4 top-0 h-12 rounded-xl bg-white/10 transition-[translate] duration-240 ease-swift" style={{ translate: `0 ${mark}px` }}>
+              <span className="absolute left-0 top-3 h-6 w-1 rounded-full bg-brand" />
+            </span>
+          )}
+          {ITEMS.map(item)}
+          <div className="!my-4 border-t border-white/10" />
+          {MORE.map(item)}
         </nav>
-
-        <div className="p-4 border-t border-white/10 shrink-0">
-          <button
-            onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-4 py-3 text-slate-400 hover:text-red-400 hover:bg-red-500/10 font-medium rounded-xl transition-all"
-          >
-            <LogOut className="w-5 h-5 shrink-0" />
-            <span>Log out</span>
-          </button>
+        <div className="shrink-0 space-y-1 border-t border-white/10 p-4">
+          <a href="/" target="_blank" className={`${row} ${quiet}`}><ExternalLink className="h-5 w-5 shrink-0" />View site</a>
+          <button type="button" onClick={logout} className={`${row} ${quiet}`}><LogOut className="h-5 w-5 shrink-0" />Log out</button>
         </div>
       </aside>
     </>

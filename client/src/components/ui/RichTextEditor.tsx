@@ -2,7 +2,7 @@
 'use client';
 
 // 1. ADD useMemo to your React import
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
@@ -32,137 +32,105 @@ export default function RichTextEditor({ value, onChange, placeholder }: RichTex
 
   const editor = useEditor({
     extensions: extensions, // <-- Pass the memoized array here
-    content: value || `<p>${placeholder || 'Write your story here...'}</p>`,
-    immediatelyRender: false, 
+    content: value || '',
+    immediatelyRender: false,
+    shouldRerenderOnTransaction: true, // keeps the pressed-in buttons in step with the cursor
     onUpdate: ({ editor }) => {
       onChange(editor.getHTML());
     },
     editorProps: {
       attributes: {
-        class: 'prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-[240px] p-4 text-gray-900 dark:text-gray-100',
+        class: 'prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-[280px] p-4 sm:p-5 text-base text-fg',
+        role: 'textbox',
+        'aria-multiline': 'true',
+        'aria-label': 'Article body',
       },
     },
   });
+
+  const [ask, setAsk] = useState<null | 'link' | 'video'>(null);
+  const [url, setUrl] = useState('');
 
   if (!editor) {
     return null;
   }
 
-  const setLink = () => {
-    const previousUrl = editor.getAttributes('link').href;
-    const url = window.prompt('URL', previousUrl);
-    if (url === null) return;
-    if (url === '') {
-      editor.chain().focus().extendMarkRange('link').unsetLink().run();
-      return;
-    }
-    editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
+  const on = {
+    h2: editor.isActive('heading', { level: 2 }), h3: editor.isActive('heading', { level: 3 }),
+    bold: editor.isActive('bold'), italic: editor.isActive('italic'), link: editor.isActive('link'),
+    ul: editor.isActive('bulletList'), ol: editor.isActive('orderedList'), quote: editor.isActive('blockquote'),
+    empty: editor.isEmpty,
   };
 
-  const addYoutubeVideo = () => {
-    const url = prompt('Enter YouTube Video URL:');
-    if (url) {
-      editor.commands.setYoutubeVideo({
-        src: url,
-      });
-    }
+  const open = (kind: 'link' | 'video') => {
+    setUrl(kind === 'link' ? editor.getAttributes('link').href || '' : '');
+    setAsk(ask === kind ? null : kind);
   };
+  const apply = () => {
+    const address = url.trim();
+    if (ask === 'link') {
+      const chain = editor.chain().focus().extendMarkRange('link');
+      if (address) chain.setLink({ href: address }).run();
+      else chain.unsetLink().run();
+    } else if (address) {
+      editor.commands.setYoutubeVideo({ src: address });
+    }
+    setAsk(null);
+  };
+  const icon = 'w-[18px] h-[18px]';
+  const line = <span aria-hidden="true" className="mx-1 hidden sm:block h-5 w-px shrink-0 bg-line" />;
 
   return (
-    <div className="w-full bg-white dark:bg-white/5 rounded-xl border border-gray-200 dark:border-white/10 transition-all overflow-hidden">
-      {/* ---------------- TOOLBAR ---------------- */}
-      <div className="flex flex-wrap items-center gap-1 p-2 border-b border-gray-100 dark:border-white/10 bg-gray-50 dark:bg-black/20">
-        
-        <div className="flex items-center border-r border-gray-200 dark:border-white/10 pr-2 mr-1">
-          <ToolbarButton 
-            onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-            isActive={editor.isActive('heading', { level: 2 })}
-            icon={<Heading2 className="w-4 h-4" />}
-            title="Heading 2"
-          />
-          <ToolbarButton 
-            onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-            isActive={editor.isActive('heading', { level: 3 })}
-            icon={<Heading3 className="w-4 h-4" />}
-            title="Heading 3"
-          />
-        </div>
-
-        <div className="flex items-center border-r border-gray-200 dark:border-white/10 pr-2 mr-1">
-          <ToolbarButton 
-            onClick={() => editor.chain().focus().toggleBold().run()}
-            isActive={editor.isActive('bold')}
-            icon={<Bold className="w-4 h-4" />}
-            title="Bold"
-          />
-          <ToolbarButton 
-            onClick={() => editor.chain().focus().toggleItalic().run()}
-            isActive={editor.isActive('italic')}
-            icon={<Italic className="w-4 h-4" />}
-            title="Italic"
-          />
-          <ToolbarButton 
-            onClick={setLink}
-            isActive={editor.isActive('link')}
-            icon={<LinkIcon className="w-4 h-4" />}
-            title="Link"
-          />
-        </div>
-
-        <div className="flex items-center border-r border-gray-200 dark:border-white/10 pr-2 mr-1">
-          <ToolbarButton 
-            onClick={() => editor.chain().focus().toggleBulletList().run()}
-            isActive={editor.isActive('bulletList')}
-            icon={<List className="w-4 h-4" />}
-            title="Bullet List"
-          />
-          <ToolbarButton 
-            onClick={() => editor.chain().focus().toggleOrderedList().run()}
-            isActive={editor.isActive('orderedList')}
-            icon={<ListOrdered className="w-4 h-4" />}
-            title="Numbered List"
-          />
-          <ToolbarButton 
-            onClick={() => editor.chain().focus().toggleBlockquote().run()}
-            isActive={editor.isActive('blockquote')}
-            icon={<Quote className="w-4 h-4" />}
-            title="Quote"
-          />
-        </div>
-
-        <div className="flex items-center border-r border-gray-200 dark:border-white/10 pr-2 mr-1">
-          <ToolbarButton 
-            onClick={addYoutubeVideo}
-            isActive={editor.isActive('youtube')}
-            icon={<Video className="w-4 h-4 text-red-600" />}
-            title="Embed YouTube Video"
-          />
-        </div>
-
-        <ToolbarButton 
-          onClick={() => editor.chain().focus().clearNodes().unsetAllMarks().run()}
-          isActive={false}
-          icon={<RemoveFormatting className="w-4 h-4" />}
-          title="Clear Formatting"
-        />
+    <div className="w-full rounded-2xl border border-line bg-tile transition duration-[120ms] focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/15">
+      <div role="toolbar" aria-label="Formatting" className="grid grid-cols-5 justify-items-center sm:flex sm:items-center rounded-t-2xl border-b border-line bg-fill p-1.5">
+        <ToolbarButton title="Heading 2" isActive={on.h2} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} icon={<Heading2 className={icon} />} />
+        <ToolbarButton title="Heading 3" isActive={on.h3} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} icon={<Heading3 className={icon} />} />
+        {line}
+        <ToolbarButton title="Bold" isActive={on.bold} onClick={() => editor.chain().focus().toggleBold().run()} icon={<Bold className={icon} />} />
+        <ToolbarButton title="Italic" isActive={on.italic} onClick={() => editor.chain().focus().toggleItalic().run()} icon={<Italic className={icon} />} />
+        <ToolbarButton title="Link" isActive={on.link || ask === 'link'} onClick={() => open('link')} icon={<LinkIcon className={icon} />} />
+        {line}
+        <ToolbarButton title="Bullet list" isActive={on.ul} onClick={() => editor.chain().focus().toggleBulletList().run()} icon={<List className={icon} />} />
+        <ToolbarButton title="Numbered list" isActive={on.ol} onClick={() => editor.chain().focus().toggleOrderedList().run()} icon={<ListOrdered className={icon} />} />
+        <ToolbarButton title="Quote" isActive={on.quote} onClick={() => editor.chain().focus().toggleBlockquote().run()} icon={<Quote className={icon} />} />
+        {line}
+        <ToolbarButton title="Add YouTube video" isActive={ask === 'video'} onClick={() => open('video')} icon={<Video className={icon} />} />
+        <ToolbarButton title="Clear formatting" isActive={false} onClick={() => editor.chain().focus().clearNodes().unsetAllMarks().run()} icon={<RemoveFormatting className={icon} />} />
       </div>
 
-      {/* ---------------- EDITING CANVAS ---------------- */}
-      <div className="cursor-text" onClick={() => editor.commands.focus()}>
+      {ask && (
+        <div className="view-in flex items-center gap-2 border-b border-line p-2">
+          <input
+            key={ask}
+            autoFocus
+            type="text"
+            inputMode="url"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); apply(); }
+              if (e.key === 'Escape') { setAsk(null); editor.commands.focus(); }
+            }}
+            aria-label={ask === 'link' ? 'Link address' : 'YouTube video address'}
+            placeholder={ask === 'link' ? 'Paste a link' : 'Paste a YouTube link'}
+            className="h-11 min-w-0 flex-1 rounded-xl bg-fill px-4 text-base sm:text-sm text-fg placeholder:text-fg2 !outline-none"
+          />
+          <button type="button" onClick={apply} className="h-11 shrink-0 rounded-full bg-fg px-5 text-sm font-semibold text-tile">
+            {ask === 'video' ? 'Add video' : url.trim() || !on.link ? 'Add link' : 'Remove link'}
+          </button>
+        </div>
+      )}
+
+      <div className="relative cursor-text" onClick={(e) => { if (e.target === e.currentTarget) editor.commands.focus(); }}>
+        {on.empty && !on.ul && !on.ol && !on.quote && (
+          <p aria-hidden="true" className="pointer-events-none absolute left-4 top-4 sm:left-5 sm:top-5 text-base text-fg2">{placeholder || 'Write your story here'}</p>
+        )}
         <EditorContent editor={editor} />
       </div>
 
       <style jsx global>{`
-        .ProseMirror p.is-editor-empty:first-child::before {
-          color: #9ca3af;
-          content: attr(data-placeholder);
-          float: left;
-          height: 0;
-          pointer-events: none;
-        }
-        .dark .ProseMirror p.is-editor-empty:first-child::before {
-          color: #4b5563;
-        }
+        .ProseMirror { outline: none !important; }
+        .ProseMirror > :first-child { margin-top: 0; }
         .ProseMirror h2 { font-size: 1.5rem; font-weight: 700; margin-top: 1.5rem; margin-bottom: 0.75rem; }
         .ProseMirror h3 { font-size: 1.25rem; font-weight: 600; margin-top: 1.25rem; margin-bottom: 0.5rem; }
         .ProseMirror ul { list-style-type: disc; padding-left: 1.5rem; margin-bottom: 1rem; }
@@ -187,10 +155,10 @@ function ToolbarButton({ onClick, isActive, icon, title }: { onClick: () => void
       type="button"
       onClick={onClick}
       title={title}
-      className={`p-1.5 mx-0.5 rounded-lg transition-colors flex items-center justify-center ${
-        isActive 
-          ? 'bg-red-100 text-red-600 dark:bg-red-500/20 dark:text-red-400' 
-          : 'text-gray-500 hover:bg-gray-200 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-white'
+      aria-label={title}
+      aria-pressed={isActive}
+      className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg transition-colors duration-[120ms] ${
+        isActive ? 'bg-tile text-accent shadow-control dark:bg-white/15' : 'text-fg2 hover:bg-fill-strong hover:text-fg'
       }`}
     >
       {icon}

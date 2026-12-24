@@ -1,221 +1,122 @@
 "use client";
-
-import { useState, useEffect } from "react";
-import { Plus, Trash2, Camera, User, Loader2 } from "lucide-react";
-import { fetchStaff, createStaffMember, deleteStaffMember, uploadImage } from "@/lib/api";
+import { useEffect, useState } from "react";
+import { Camera, Plus, Trash2, Users } from "lucide-react";
+import { createStaffMember, deleteStaffMember, fetchStaff, uploadImage } from "@/lib/api";
+import Select from "./Select";
+import { field, label } from "./field";
+import { Button, Empty, IconButton, LoadError, Loading, PageHeader, card, useAdmin } from "./ui";
 
 export default function StaffManager() {
-  const [staff, setStaff] = useState<any[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isAdding, setIsAdding] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  
-  const [newStaff, setNewStaff] = useState({
-    name: "",
-    role: "Reporter",
-  });
-  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const { toast, ask } = useAdmin();
+  const [staff, setStaff] = useState<any[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [name, setName] = useState("");
+  const [role, setRole] = useState("Reporter");
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [preview, setPreview] = useState("");
 
+  const load = () => {
+    setFailed(false);
+    return fetchStaff().then(setStaff).catch(() => setFailed(true));
+  };
+  useEffect(() => { load(); }, []);
   useEffect(() => {
-    loadStaffDirectory();
-  }, []);
+    if (!photo) return setPreview("");
+    const url = URL.createObjectURL(photo);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
 
-  const loadStaffDirectory = async () => {
-    try {
-      const data = await fetchStaff();
-      setStaff(data);
-    } catch (error) {
-      console.error("Failed to load staff", error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleAddStaff = async (e: React.FormEvent) => {
+  const close = () => { setAdding(false); setName(""); setRole("Reporter"); setPhoto(null); };
+  const add = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newStaff.name) return;
-    
-    setIsSubmitting(true);
+    if (!name.trim()) return;
+    setBusy(true);
     try {
-      let avatarUrl = "";
-      if (avatarFile) {
-        // Upload the avatar to Cloudinary using your existing helper
-        avatarUrl = await uploadImage(avatarFile, `staff-${newStaff.name.replace(/\s+/g, '-')}`);
-      }
-      
-      await createStaffMember({ ...newStaff, avatarUrl });
-      
-      // Refresh list and reset form
-      await loadStaffDirectory();
-      setNewStaff({ name: "", role: "Reporter" });
-      setAvatarFile(null);
-      setIsAdding(false);
-      
-    } catch (error) {
-      console.error("Failed to add staff", error);
-      alert("Failed to add staff member.");
+      const avatarUrl = photo ? await uploadImage(photo, `staff-${name.trim().replace(/\s+/g, "-")}`) : "";
+      await createStaffMember({ name: name.trim(), role, avatarUrl });
+      await load();
+      toast(`${name.trim()} added`);
+      close();
+    } catch (err: any) {
+      toast(err.message, { bad: true });
     } finally {
-      setIsSubmitting(false);
+      setBusy(false);
     }
   };
-
-  const handleDeleteStaff = async (id: string) => {
-    if (!window.confirm("Are you sure you want to remove this staff member?")) return;
+  const remove = async (member: any) => {
+    if (!(await ask({ title: `Remove ${member.name}?`, note: "Their name stays on stories already published, but you can't pick them for new ones.", yes: "Remove", no: "Keep" }))) return;
     try {
-      await deleteStaffMember(id);
-      setStaff(staff.filter(s => s._id !== id));
-    } catch (error) {
-      console.error("Failed to delete staff", error);
-      alert("Failed to delete staff member.");
+      await deleteStaffMember(member._id);
+      setStaff((list) => list!.filter((s) => s._id !== member._id));
+      toast(`${member.name} removed`);
+    } catch (err: any) {
+      toast(err.message, { bad: true });
     }
   };
-
-  const reporters = staff.filter(s => s.role === "Reporter");
-  const photographers = staff.filter(s => s.role === "Photographer");
-
-  if (isLoading) {
-    return <div className="flex justify-center p-10"><Loader2 className="w-8 h-8 animate-spin text-red-600" /></div>;
-  }
 
   return (
-    <div className="space-y-8">
-      {/* ADD NEW STAFF FORM */}
-      <div className="bg-white dark:bg-[#121212] border border-gray-200 dark:border-white/10 rounded-2xl p-6 shadow-sm">
-        <div className="flex justify-between items-center mb-6">
-          <h2 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <User className="w-5 h-5 text-red-600" /> Manage Team
-          </h2>
-          {!isAdding && (
-            <button
-              onClick={() => setIsAdding(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-red-50 dark:bg-red-500/10 text-red-600 hover:bg-red-100 rounded-lg text-sm font-bold transition-colors"
-            >
-              <Plus className="w-4 h-4" /> Add Team Member
-            </button>
-          )}
-        </div>
+    <>
+      <PageHeader title="Staff Directory" note="The reporters and photographers you can credit on a story.">
+        {!adding && <Button kind="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setAdding(true)} className="w-full sm:w-auto">Add Team Member</Button>}
+      </PageHeader>
 
-        {isAdding && (
-          <form onSubmit={handleAddStaff} className="bg-gray-50 dark:bg-white/5 p-5 rounded-xl border border-gray-100 dark:border-white/10 animate-in fade-in slide-in-from-top-4 duration-300">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
-              
-              <div className="sm:col-span-1">
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Name</label>
-                <input
-                  type="text"
-                  required
-                  value={newStaff.name}
-                  onChange={(e) => setNewStaff({...newStaff, name: e.target.value})}
-                  className="w-full p-2.5 bg-white dark:bg-[#111] border border-gray-200 dark:border-white/10 rounded-lg text-sm outline-none focus:ring-2 focus:ring-red-600"
-                  placeholder="e.g. John Doe"
-                />
-              </div>
-
-              <div className="sm:col-span-1">
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Role</label>
-                <select
-                  value={newStaff.role}
-                  onChange={(e) => setNewStaff({...newStaff, role: e.target.value})}
-                  className="w-full p-2.5 bg-white dark:bg-[#111] border border-gray-200 dark:border-white/10 rounded-lg text-sm outline-none cursor-pointer focus:ring-2 focus:ring-red-600"
-                >
-                  <option value="Reporter">Reporter</option>
-                  <option value="Photographer">Photographer</option>
-                </select>
-              </div>
-
-              <div className="sm:col-span-1">
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Avatar (Optional)</label>
-                <div className="flex items-center gap-2">
-                  <label className="flex-1 flex items-center justify-center gap-2 p-2.5 bg-white dark:bg-[#111] border border-gray-200 dark:border-white/10 rounded-lg text-sm cursor-pointer hover:bg-gray-50 dark:hover:bg-white/10 transition-colors">
-                    <Camera className="w-4 h-4 text-gray-400" />
-                    <span className="truncate max-w-[100px] text-gray-600 dark:text-gray-300">
-                      {avatarFile ? avatarFile.name : "Upload Image"}
-                    </span>
-                    <input 
-                      type="file" 
-                      accept="image/*" 
-                      onChange={(e) => setAvatarFile(e.target.files?.[0] || null)}
-                      className="hidden" 
-                    />
-                  </label>
-                </div>
-              </div>
+      {adding && (
+        <form onSubmit={add} className={`view-in mb-8 p-4 sm:p-6 ${card}`}>
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-end">
+            <label className="group flex cursor-pointer items-center gap-4 sm:block">
+              <span className="grid h-20 w-20 place-items-center overflow-hidden rounded-full bg-fill text-fg2 transition-colors group-hover:bg-fill-strong group-has-[:focus-visible]:ring-4 group-has-[:focus-visible]:ring-brand/40">
+                {preview ? <img src={preview} alt="" className="h-full w-full object-cover" /> : <Camera className="h-6 w-6" />}
+              </span>
+              <span className="text-sm font-semibold text-fg sm:sr-only">{photo ? "Change photo" : "Add a photo (optional)"}</span>
+              <input type="file" accept="image/*" className="sr-only" onChange={(e) => setPhoto(e.target.files?.[0] || null)} />
+            </label>
+            <div className="flex-1">
+              <label htmlFor="staff-name" className={label}>Name</label>
+              <input id="staff-name" autoFocus required value={name} onChange={(e) => setName(e.target.value)} className={field} placeholder="Full name" />
             </div>
-
-            <div className="flex items-center gap-3 justify-end">
-              <button
-                type="button"
-                onClick={() => setIsAdding(false)}
-                className="px-4 py-2 text-sm font-bold text-gray-500 hover:bg-gray-200 dark:hover:bg-white/10 rounded-lg transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="px-6 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-bold rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50"
-              >
-                {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save Profile"}
-              </button>
+            <div className="sm:w-52">
+              <span className={label}>Role</span>
+              <Select label="Role" value={role} onChange={setRole} options={[{ value: "Reporter", label: "Reporter" }, { value: "Photographer", label: "Photographer" }]} />
             </div>
-          </form>
-        )}
-      </div>
-
-      {/* STAFF LISTS */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        
-        {/* Reporters */}
-        <div>
-          <h3 className="text-sm font-black uppercase tracking-wider text-gray-500 mb-4 border-b border-gray-200 dark:border-white/10 pb-2">Reporters</h3>
-          <div className="space-y-3">
-            {reporters.map(member => (
-              <div key={member._id} className="flex items-center justify-between p-3 bg-white dark:bg-[#121212] border border-gray-100 dark:border-white/5 rounded-xl shadow-sm hover:border-gray-300 dark:hover:border-white/20 transition-all">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-gray-200 dark:bg-gray-800 flex items-center justify-center overflow-hidden shrink-0">
-                    {member.avatarUrl ? (
-                      <img src={member.avatarUrl} alt={member.name} className="w-full h-full object-cover" />
-                    ) : (
-                      <span className="text-gray-500 font-bold">{member.name.charAt(0).toUpperCase()}</span>
-                    )}
-                  </div>
-                  <span className="font-bold text-gray-900 dark:text-white truncate">{member.name}</span>
-                </div>
-                <button onClick={() => handleDeleteStaff(member._id)} className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-colors shrink-0">
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-            {reporters.length === 0 && <p className="text-sm text-gray-400 italic py-4">No reporters added yet.</p>}
           </div>
-        </div>
-
-        {/* Photographers */}
-        <div>
-          <h3 className="text-sm font-black uppercase tracking-wider text-gray-500 mb-4 border-b border-gray-200 dark:border-white/10 pb-2">Photographers</h3>
-          <div className="space-y-3">
-            {photographers.map(member => (
-              <div key={member._id} className="flex items-center justify-between p-3 bg-white dark:bg-[#121212] border border-gray-100 dark:border-white/5 rounded-xl shadow-sm hover:border-gray-300 dark:hover:border-white/20 transition-all">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-gray-200 dark:bg-gray-800 flex items-center justify-center overflow-hidden shrink-0">
-                    {member.avatarUrl ? (
-                      <img src={member.avatarUrl} alt={member.name} className="w-full h-full object-cover" />
-                    ) : (
-                      <span className="text-gray-500 font-bold">{member.name.charAt(0).toUpperCase()}</span>
-                    )}
-                  </div>
-                  <span className="font-bold text-gray-900 dark:text-white truncate">{member.name}</span>
-                </div>
-                <button onClick={() => handleDeleteStaff(member._id)} className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-colors shrink-0">
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-            {photographers.length === 0 && <p className="text-sm text-gray-400 italic py-4">No photographers added yet.</p>}
+          <div className="mt-6 flex justify-end gap-3">
+            <Button onClick={close}>Cancel</Button>
+            <Button type="submit" kind="primary" busy={busy}>Save Profile</Button>
           </div>
-        </div>
+        </form>
+      )}
 
-      </div>
-    </div>
+      {failed ? <LoadError what="Your team" onRetry={load} /> : !staff ? <Loading rows={4} label="Loading the team" /> : !staff.length ? (
+        <Empty icon={<Users className="h-6 w-6" />} title="No one here yet" note="Add your reporters and photographers so you can credit them.">
+          {!adding && <Button kind="dark" onClick={() => setAdding(true)}>Add Team Member</Button>}
+        </Empty>
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2">
+          {["Reporter", "Photographer"].map((kind) => {
+            const people = staff.filter((s) => s.role === kind);
+            return (
+              <section key={kind}>
+                <h2 className="mb-3 flex items-baseline gap-2 text-lg font-bold text-fg">{kind}s <span className="text-sm font-medium tabular-nums text-fg2">{people.length}</span></h2>
+                <ul className={`divide-y divide-line ${card}`}>
+                  {people.map((member, i) => (
+                    <li key={member._id} style={{ "--i": Math.min(i, 8) } as React.CSSProperties} className="card-in flex items-center gap-3 py-2 pl-4 pr-2">
+                      <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full bg-fill-strong font-semibold text-fg">
+                        {member.avatarUrl ? <img src={member.avatarUrl} alt="" className="h-full w-full object-cover" /> : member.name.charAt(0).toUpperCase()}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-fg">{member.name}</span>
+                      <IconButton danger label={`Remove ${member.name}`} onClick={() => remove(member)}><Trash2 className="h-[18px] w-[18px]" /></IconButton>
+                    </li>
+                  ))}
+                  {!people.length && <li className="p-4 text-[15px] text-fg2">No {kind.toLowerCase()}s yet</li>}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </>
   );
 }

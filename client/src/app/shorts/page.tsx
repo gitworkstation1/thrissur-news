@@ -1,6 +1,7 @@
 // client/src/app/shorts/page.tsx
 import { fetchArticles } from "@/lib/api";
 import { ChevronLeft } from "lucide-react";
+import { DEFAULT_OG_IMAGE } from "@/lib/site";
 import Link from "next/link";
 import ShortCard from "@/components/cards/ShortCard";
 import AdCard from "@/components/ad/AdCard"; 
@@ -8,31 +9,17 @@ import AdCard from "@/components/ad/AdCard";
 export const revalidate = 60;
 
 export const metadata = {
-  title: 'Shorts | Fides News',
-  description: 'Swipe through the latest breaking news shorts and updates.',
-  openGraph: {
-    title: 'Shorts | Fides News',
-    description: 'Swipe through the latest breaking news shorts and updates.',
-    url: 'https://yourdomain.com/shorts',
-    siteName: 'Fides News',
-    images: [
-      {
-        url: 'https://picsum.photos/1200/630', 
-        width: 1200,
-        height: 630,
-        alt: 'Fides News Shorts',
-      },
-    ],
-    locale: 'en_IN',
-    type: 'website',
-  },
+  title: "Shorts",
+  description: "Swipe through the latest breaking news shorts and updates.",
+  alternates: { canonical: "/shorts" },
+  openGraph: { title: "Shorts | Fides News", description: "Swipe through the latest breaking news shorts and updates.", url: "/shorts", images: [DEFAULT_OG_IMAGE] },
 };
 
 export default async function ShortsFeedPage() {
-  const shortsData = await fetchArticles("Shorts", "", 1, 30, "published", "All Places");
+  const shortsData = await fetchArticles("Shorts", "", 1, 30, "published", "All Places").catch(() => ({ articles: [] as any[] }));
   const shorts = shortsData.articles || [];
 
-  const adsData = await fetchArticles("Advertisement", "", 1, 10, "published", "All Places");
+  const adsData = await fetchArticles("Advertisement", "", 1, 10, "published", "All Places").catch(() => ({ articles: [] as any[] }));
   const allAds = adsData.articles || [];
   const verticalAds = allAds.filter((ad: any) => ad.location?.landmark === "Shorts Vertical Feed");
 
@@ -66,10 +53,10 @@ export default async function ShortsFeedPage() {
     <div className="w-full h-[100dvh] bg-black overflow-hidden relative">
       
       <div className="absolute top-0 inset-x-0 z-50 p-6 flex items-center justify-between pointer-events-none">
-        <Link href="/" className="pointer-events-auto p-3 bg-black/40 backdrop-blur-md rounded-full text-white hover:bg-black/60 transition-colors">
+        <Link href="/" aria-label="Back to home" className="pointer-events-auto p-3 bg-black/40 backdrop-blur-md rounded-full text-white hover:bg-black/60 transition-colors">
           <ChevronLeft className="w-6 h-6" />
         </Link>
-        <h1 className="text-white font-bold text-lg tracking-wide drop-shadow-md">Shorts</h1>
+        <h1 className="text-white font-bold text-lg drop-shadow-md">Shorts</h1>
         <div className="w-12" />
       </div>
 

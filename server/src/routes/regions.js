@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Region = require('../models/Region');
+const requireAdmin = require('../middleware/requireAdmin');
 
 // GET: Fetch all regions (Public)
 router.get('/', async (req, res) => {
@@ -12,8 +13,8 @@ router.get('/', async (req, res) => {
   }
 });
 
-// POST: Sync regions (🔓 TEMPORARILY UNLOCKED FOR LIVE SETUP)
-router.post('/sync', async (req, res) => {
+// POST: Sync regions (admin only)
+router.post('/sync', requireAdmin, async (req, res) => {
   try {
     const { regions } = req.body;
     
@@ -31,4 +32,4 @@ router.post('/sync', async (req, res) => {
   }
 });
 
-module.exports = router;
+module.exports = router;

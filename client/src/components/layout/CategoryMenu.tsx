@@ -1,9 +1,12 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
-import { ChevronDown, Check, Layers, PlayCircle, Loader2, ArrowRight } from "lucide-react";
+import { announce } from "@/lib/navigate";
+import React, { useState, useRef, useEffect } from "react";
+import { ChevronDown, Check, Layers, PlayCircle, ArrowRight } from "lucide-react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { fetchArticles, fetchCategories } from "@/lib/api";
+import Link from "next/link";
+import { fetchArticles } from "@/lib/api";
+import { langOf, timeAgo } from "@/lib/format";
 
 const DEFAULT_CATEGORIES = [
   "News",
@@ -30,19 +33,9 @@ const DEFAULT_CATEGORIES = [
   "Games",
 ];
 
-const getTimeAgo = (dateStr: string) => {
-  if (!dateStr) return "Recently";
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const hours = Math.floor(diff / (1000 * 60 * 60));
-  if (hours < 1) return "Just now";
-  if (hours < 24) return `${hours} hr${hours > 1 ? "s" : ""} ago`;
-  const days = Math.floor(hours / 24);
-  return `${days} day${days > 1 ? "s" : ""} ago`;
-};
-
 const getMediaUrl = (article: any) => {
   const media = article?.media?.[0];
-  if (!media?.url) return "https://picsum.photos/400/250";
+  if (!media?.url) return "/placeholder.svg";
   if (media.type === "youtube-short" || media.url.includes("youtube.com")) {
     const videoId = media.url.split("/").pop()?.split("?")[0];
     return `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
@@ -52,15 +45,16 @@ const getMediaUrl = (article: any) => {
 
 export default function CategoryMenu() {
   const [isOpen, setIsOpen] = useState(false);
-  const [isScrolled, setIsScrolled] = useState(false);
   const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
 
   // Mega Menu States
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
-  const [categoryDataCache, setCategoryDataCache] = useState<Record<string, any[]>>({});
-  const [isLoading, setIsLoading] = useState(false);
+  const [preview, setPreview] = useState<{ own: any[]; more: any[] }>({ own: [], more: [] });
+  const previewCache = useRef<Record<string, any[]>>({});
+  const hoverId = useRef(0);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -73,7 +67,9 @@ export default function CategoryMenu() {
   useEffect(() => {
     const loadDynamicCategories = async () => {
       try {
-        const activeCategories = await fetchCategories();
+        const res = await fetch("/api/lists/categories");
+        if (!res.ok) return; // keep the standard list
+        const activeCategories = await res.json();
 
         if (activeCategories && activeCategories.length > 0) {
           const visibleCategoryNames = activeCategories
@@ -101,56 +97,55 @@ export default function CategoryMenu() {
     );
   }, [isOpen]);
 
-  const handleCategoryHover = async (cat: string) => {
-    if (typeof window !== "undefined" && window.innerWidth < 640) {
-      return;
-    }
-    if (cat === "Games") {
-      return;
-    }
+  // Waits a moment before opening, so crossing the row with the mouse doesn't flash panels open.
+  // The panel opens only once its stories are here: no spinner, no empty box.
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(hoverTimer.current), []);
 
-    setHoveredCategory(cat);
-    if (categoryDataCache[cat]) return;
+  const loadPreview = async (cat: string) => {
+    const known = previewCache.current[cat];
+    if (known) return known;
+    const data = await fetchArticles(cat, "", 1, 8, "published", "All Places");
+    return (previewCache.current[cat] = (data.articles || []).filter((a: any) => a.category !== "Shorts" && a.category !== "Advertisement"));
+  };
 
-    setIsLoading(true);
-    try {
-      const data = await fetchArticles(
-        cat,
-        "",
-        1,
-        5, 
-        "published",
-        "All Places",
-      );
-      setCategoryDataCache((prev) => ({
-        ...prev,
-        [cat]: data.articles || [],
-      }));
-    } catch (err) {
-      console.error(`Failed to fetch preview for ${cat}:`, err);
-    } finally {
-      setIsLoading(false);
-    }
+  const handleCategoryHover = (cat: string) => {
+    clearTimeout(hoverTimer.current);
+    if (cat === "Games" || !window.matchMedia("(hover: hover) and (min-width: 640px)").matches) return;
+    hoverTimer.current = setTimeout(async () => {
+      const mine = ++hoverId.current;
+      try {
+        const own = (await loadPreview(cat)).slice(0, 4);
+        // A section with few stories is topped up with the latest news, so the row is never half empty
+        const more = own.length < 4 ? (await loadPreview("All")).filter((a: any) => !own.some((o: any) => o._id === a._id)).slice(0, 4 - own.length) : [];
+        if (mine !== hoverId.current) return; // the mouse has moved on
+        setPreview({ own, more });
+        setHoveredCategory(own.length + more.length > 0 ? cat : null);
+      } catch (err) {
+        console.error(`Failed to fetch preview for ${cat}:`, err);
+      }
+    }, hoveredCategory ? 90 : 220);
+  };
+
+  const closePreview = () => {
+    clearTimeout(hoverTimer.current);
+    hoverId.current++;
+    setHoveredCategory(null);
   };
 
   const handleCategoryClick = (cat: string) => {
-    if (cat === "News") {
-      router.push("/");
-    } else if (cat === "Obituary") {
-      router.push("/obituary");
-    } else if (cat === "Games") {
-      router.push("/games/sudoku");
-    } else {
-      router.push(`/?category=${cat}`);
-    }
+    const href = cat === "News" ? "/" : cat === "Obituary" ? "/obituary" : cat === "Games" ? "/games/sudoku" : `/?category=${encodeURIComponent(cat)}`;
+    announce(href);
+    router.push(href);
     setIsOpen(false);
     setHoveredCategory(null);
   };
 
   useEffect(() => {
+    // Open panels close once the bar itself has gone under the Latest News strip
     const handleScroll = () => {
-      setIsScrolled(window.scrollY > 60);
-      if (window.scrollY > 60) {
+      const root = dropdownRef.current?.closest("[data-section-bar]");
+      if (root && root.getBoundingClientRect().bottom < 44) {
         setIsOpen(false);
         setHoveredCategory(null);
       }
@@ -169,28 +164,49 @@ export default function CategoryMenu() {
         setIsOpen(false);
       }
     }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setIsOpen(false);
+      moreRef.current?.focus();
+    };
     if (isOpen) {
+      document.addEventListener("keydown", onKey);
       document.addEventListener("mousedown", handleClickOutside);
       document.addEventListener("touchstart", handleClickOutside);
     }
     return () => {
+      document.removeEventListener("keydown", onKey);
       document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("touchstart", handleClickOutside);
     };
   }, [isOpen]);
 
-  const activeArticles = hoveredCategory
-    ? categoryDataCache[hoveredCategory] || []
-    : [];
+  const previewCard = (article: any, i: number) => (
+    <Link
+      key={article._id}
+      href={`/full-coverage/${article._id}`}
+      onClick={closePreview}
+      className="rise group flex min-w-0 items-center gap-4"
+      style={{ "--i": i } as React.CSSProperties}
+    >
+      <div className="relative h-20 w-[120px] shrink-0 overflow-hidden rounded-xl bg-fill">
+        <img src={getMediaUrl(article)} alt="" className="h-full w-full object-cover transition-transform duration-240 ease-glide group-hover:scale-[1.04]" />
+        {(article.media?.some((m: any) => m.type === "video" || m.type === "youtube-short") || article.body?.includes("<iframe")) && (
+          <PlayCircle className="absolute inset-0 m-auto h-7 w-7 text-white drop-shadow-md" aria-label="Has video" />
+        )}
+      </div>
+      <div className="min-w-0">
+        <h4 lang={langOf(article.headline)} className="line-clamp-2 text-base font-semibold leading-[1.45] text-fg transition-colors group-hover:text-accent">{article.headline}</h4>
+        <p className="mt-1 text-sm text-fg2">{timeAgo(article.createdAt)}</p>
+      </div>
+    </Link>
+  );
 
   return (
     <div
-      className={`w-full bg-white dark:bg-[#111] border-b border-gray-100 dark:border-gray-800/60 sticky top-14 z-[95] transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-        isScrolled
-          ? "-translate-y-8 opacity-0 pointer-events-none"
-          : "translate-y-0 opacity-100 pointer-events-auto"
-      }`}
-      onMouseLeave={() => setHoveredCategory(null)}
+      data-section-bar
+      className={`w-full bg-tile border-b border-line relative z-[95]`}
+      onMouseLeave={closePreview}
     >
       <style
         dangerouslySetInnerHTML={{
@@ -204,7 +220,7 @@ export default function CategoryMenu() {
       <div className="w-full px-4 h-12 flex items-center justify-between relative max-w-[1600px] mx-auto">
         {/* Horizontal Category List */}
         <div
-          className="flex-1 flex items-center gap-6 overflow-x-auto pr-4 hide-scroll h-full"
+          className="flex-1 flex items-center gap-6 max-md:gap-0 max-md:-ml-3 overflow-x-auto pr-4 hide-scroll h-full max-md:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)]"
           style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
         >
           {categories.map((cat) => {
@@ -214,24 +230,25 @@ export default function CategoryMenu() {
             return (
               <button
                 key={cat}
+                aria-current={isSelected ? "page" : undefined}
                 onClick={() => handleCategoryClick(cat)}
                 onMouseEnter={() => handleCategoryHover(cat)}
-                className={`relative whitespace-nowrap h-full flex items-center text-[11px] font-black tracking-widest uppercase transition-colors outline-none border-b-[3px]
-                  ${
-                    isSelected
-                      ? "text-[#e3000f] border-[#e3000f]"
-                      : isHovered
-                      ? "text-[#e3000f] border-transparent"
-                      : "text-gray-500 dark:text-gray-400 hover:text-black dark:hover:text-gray-100 border-transparent"
-                  }
-                `}
+                className={`relative whitespace-nowrap h-full flex items-center text-sm max-md:px-3 max-md:text-base font-medium transition-colors -outline-offset-4 border-b-[3px]
+ ${
+ isSelected
+ ? "text-accent border-[#e3000f]"
+ : isHovered
+ ? "text-accent border-transparent"
+ : "text-fg2 hover:text-black dark:hover:text-gray-100 border-transparent"
+ }
+ `}
               >
                 {cat}
 
                 <div
-                  className={`absolute -bottom-[3px] left-1/2 -translate-x-1/2 w-0 h-0 border-l-[5px] border-l-transparent border-r-[5px] border-r-transparent border-t-[5px] border-t-[#e3000f] transition-all duration-300 ${
-                    isHovered ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-1 pointer-events-none"
-                  }`}
+                  className={`absolute -bottom-[3px] left-1/2 -translate-x-1/2 w-0 h-0 border-l-[5px] border-l-transparent border-r-[5px] border-r-transparent border-t-[5px] border-t-[#e3000f] transition duration-240 ${
+ isHovered ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-1 pointer-events-none"
+ }`}
                 />
               </button>
             );
@@ -240,28 +257,30 @@ export default function CategoryMenu() {
 
         {/* Category Dropdown Wrapper */}
         <div
-          className="relative flex-shrink-0 pl-3 border-l border-gray-200 dark:border-gray-700 ml-1 h-full flex items-center z-[10001]"
+          className="relative flex-shrink-0 pl-3 border-l border-line ml-1 h-full flex items-center z-[10001]"
           ref={dropdownRef}
-          onMouseEnter={() => setHoveredCategory(null)}
+          onMouseEnter={closePreview}
         >
           <button
+            ref={moreRef}
+            aria-expanded={isOpen}
             onClick={() => setIsOpen(!isOpen)}
-            className="flex items-center justify-center w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors outline-none group"
+            className="flex items-center justify-center w-8 h-8 max-md:w-11 max-md:h-11 max-md:-mr-2 rounded-full hover:bg-fill transition-colors outline-none group"
             aria-label="More categories"
           >
             <ChevronDown
-              className={`w-5 h-5 text-gray-500 dark:text-gray-400 group-hover:text-black dark:group-hover:text-white transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-                isOpen ? "rotate-180 text-[#e3000f]" : ""
-              }`}
+              className={`w-5 h-5 text-fg2 group-hover:text-black dark:group-hover:text-white transition-transform duration-240 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+ isOpen ? "rotate-180 text-accent" : ""
+ }`}
             />
           </button>
 
           {/* All Categories Dropdown */}
           {isOpen && (
-            <div className="absolute top-[calc(100%+0px)] right-0 w-56 bg-white/95 dark:bg-[#1a1a1a]/95 backdrop-blur-xl rounded-b-xl shadow-[0_20px_50px_rgba(0,0,0,0.15)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.4)] border border-t-2 border-t-[#e3000f] border-gray-200/60 dark:border-gray-700/50 overflow-hidden py-2 animate-in fade-in slide-in-from-top-2 duration-200 z-[10050]">
-              <div className="px-4 py-2 mb-1 border-b border-gray-100 dark:border-gray-800/80 flex items-center gap-2 text-[#e3000f]">
+            <div className="absolute top-[calc(100%+0px)] right-0 w-56 bg-tile/95 backdrop-blur-xl rounded-b-xl shadow-[0_20px_50px_rgba(0,0,0,0.15)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.4)] border border-t-2 border-t-[#e3000f] border-line overflow-hidden py-2 unfold z-[10050]">
+              <div className="px-4 py-2 mb-1 border-b border-line flex items-center gap-2 text-accent">
                 <Layers className="w-4 h-4" />
-                <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                <span className="text-xs max-md:text-sm font-bold text-fg2">
                   All Categories
                 </span>
               </div>
@@ -272,13 +291,13 @@ export default function CategoryMenu() {
                   <button
                     key={cat}
                     onClick={() => handleCategoryClick(cat)}
-                    className={`w-full flex items-center justify-between px-4 py-3 text-xs font-bold uppercase tracking-widest transition-colors outline-none
-                      ${
-                        selectedCategory === cat
-                          ? "text-[#e3000f] bg-red-50/80 dark:bg-red-900/20"
-                          : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800/60"
-                      }
-                    `}
+                    className={`w-full flex items-center justify-between px-4 py-3 text-xs max-md:text-sm font-bold transition-colors outline-none
+ ${
+ selectedCategory === cat
+ ? "text-accent bg-red-50/80 dark:bg-red-900/20"
+ : "text-fg hover:bg-fill"
+ }
+ `}
                   >
                     <span>{cat}</span>
                     {selectedCategory === cat && <Check className="w-4 h-4" />}
@@ -290,67 +309,28 @@ export default function CategoryMenu() {
         </div>
       </div>
 
-      {/* Sub News Mega Menu */}
+      {/* Preview of the section under the mouse */}
       {hoveredCategory && (
-        <div className="absolute top-full left-0 w-full bg-white/98 dark:bg-[#111]/98 backdrop-blur-xl shadow-2xl border-t-2 border-t-[#e3000f] border-b border-gray-200 dark:border-gray-800 animate-in fade-in slide-in-from-top-1 duration-200 z-[10000]">
-          <div className="max-w-[1600px] mx-auto px-4 py-4 h-32 flex items-center gap-8">
-            {isLoading && activeArticles.length === 0 ? (
-              <div className="flex w-full items-center justify-center gap-2 text-gray-400">
-                <Loader2 className="w-5 h-5 animate-spin text-[#e3000f]" />
-                <span className="text-xs font-bold uppercase tracking-wider">Loading stories...</span>
+        <div className="unfold absolute left-0 top-full z-[10000] w-full border-t-2 border-t-[#e3000f] bg-tile shadow-[0_24px_40px_-16px_rgba(0,0,0,0.22)]">
+          <div key={hoveredCategory} className="mx-auto flex max-w-[1600px] items-stretch gap-8 px-4 py-5">
+            <div className="flex w-40 shrink-0 flex-col justify-center border-r border-line pr-4 xl:w-48">
+              <h3 className="truncate text-xl font-bold tracking-tight text-fg">{hoveredCategory}</h3>
+              <button onClick={() => handleCategoryClick(hoveredCategory)} className="mt-1 flex items-center gap-1 text-sm font-medium text-accent hover:underline">
+                See all <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            {preview.own.length > 0 && (
+              <div className="grid min-w-0 content-center gap-6" style={{ flex: preview.own.length, gridTemplateColumns: `repeat(${preview.own.length}, minmax(0, 1fr))` }}>
+                {preview.own.map(previewCard)}
               </div>
-            ) : activeArticles.length === 0 ? (
-              <div className="w-full text-center text-gray-400 text-sm font-semibold">
-                No recent stories found in {hoveredCategory}.
+            )}
+            {preview.more.length > 0 && (
+              <div className={`flex min-w-0 flex-col ${preview.own.length > 0 ? "border-l border-line pl-8" : ""}`} style={{ flex: preview.more.length }}>
+                <p className="mb-2 text-sm font-medium text-fg2">{preview.own.length > 0 ? "Also in the news" : `Nothing in ${hoveredCategory} yet. Latest news:`}</p>
+                <div className="grid gap-6" style={{ gridTemplateColumns: `repeat(${preview.more.length}, minmax(0, 1fr))` }}>
+                  {preview.more.map((a, i) => previewCard(a, preview.own.length + i))}
+                </div>
               </div>
-            ) : (
-              <>
-                <div className="w-48 shrink-0 h-full flex flex-col justify-center border-r border-gray-200 dark:border-gray-800 pr-6 pl-3 border-l-2 border-l-[#e3000f] bg-gradient-to-r from-red-50/40 dark:from-red-950/10 to-transparent">
-                  <h3 className="font-black text-xl text-gray-900 dark:text-white uppercase tracking-tight truncate">
-                    {hoveredCategory}
-                  </h3>
-                  <button
-                    onClick={() => handleCategoryClick(hoveredCategory)}
-                    className="mt-2 text-[#e3000f] text-[10px] font-bold uppercase tracking-widest flex items-center gap-1 hover:underline transition-all"
-                  >
-                    View All <ArrowRight className="w-3 h-3" />
-                  </button>
-                </div>
-
-                <div className="flex-1 flex items-center gap-6 overflow-x-auto hide-scroll h-full pr-4">
-                  {activeArticles.slice(0, 5).map((article: any) => (
-                    <div
-                      key={article._id}
-                      onClick={() => {
-                        router.push(`/full-coverage/${article._id}`);
-                        setHoveredCategory(null);
-                      }}
-                      className="flex items-center gap-4 group cursor-pointer w-[280px] shrink-0"
-                    >
-                      <div className="w-24 h-16 shrink-0 rounded-md overflow-hidden bg-gray-100 dark:bg-gray-800 relative">
-                        <img
-                          src={getMediaUrl(article)}
-                          alt={article.headline}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                        />
-                        {(article.media?.some((m: any) => m.type === "video" || m.type === "youtube-short") || article.body?.includes("<iframe")) && (
-                           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                             <PlayCircle className="w-6 h-6 text-white drop-shadow-md" />
-                           </div>
-                        )}
-                      </div>
-                      <div className="flex flex-col justify-center flex-1">
-                        <h4 className="font-bold text-xs leading-snug text-gray-900 dark:text-white group-hover:text-[#e3000f] transition-colors line-clamp-2">
-                          {article.headline}
-                        </h4>
-                        <span className="text-[9px] font-bold text-gray-400 uppercase mt-1">
-                          {getTimeAgo(article.createdAt)}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
             )}
           </div>
         </div>

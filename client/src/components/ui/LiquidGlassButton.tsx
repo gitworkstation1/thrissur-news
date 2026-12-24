@@ -1,41 +1,19 @@
 "use client";
-import React, { useEffect, useRef } from "react";
+import React, { useRef } from "react";
+import { useLiquidGlass } from "@/lib/useLiquidGlass";
 
-// ⚡ Added glassOptions here
+// Frosted pill (.glass-material in globals.css) with the liquid-glass refraction effect on top.
 interface LiquidGlassButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   children: React.ReactNode;
-  glassOptions?: any; 
+  glassOptions?: Record<string, unknown>;
 }
 
-export default function LiquidGlassButton({ children, className = "", glassOptions, ...props }: LiquidGlassButtonProps) {
+export default function LiquidGlassButton({ children, className = "", glassOptions, type = "button", ...props }: LiquidGlassButtonProps) {
   const buttonRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    // @ts-ignore
-    if (!buttonRef.current || typeof window.liquidGlass === "undefined") return;
-
-    // @ts-ignore
-    const glass = window.liquidGlass(buttonRef.current, {
-      scale: -60,       
-      chroma: 2,        
-      blur: 2,          
-      border: 0.1,      
-      ...glassOptions // ⚡ This lets us override the settings per-button!
-    });
-
-    return () => {
-      if (glass && typeof glass.destroy === "function") {
-        glass.destroy();
-      }
-    };
-  }, [glassOptions]);
+  useLiquidGlass(buttonRef, glassOptions);
 
   return (
-    <button
-      ref={buttonRef}
-      className={`glass-material relative z-10 transition-transform active:scale-95 ${className}`}
-      {...props}
-    >
+    <button ref={buttonRef} type={type} className={`glass-material relative z-10 transition-transform active:scale-95 ${className}`} {...props}>
       {children}
     </button>
   );

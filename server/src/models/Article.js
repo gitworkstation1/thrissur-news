@@ -31,7 +31,8 @@ const articleSchema = new mongoose.Schema({
   category: { 
     type: String, 
     required: true,
-    enum: ['News', 'Crime', 'Politics', 'Sports', 'Business', 'Education', 'Local', 'Health'], 
+    trim: true,
+    maxlength: [60, 'Category cannot exceed 60 characters'], // any section made in the Category Manager
     default: "News"
   },
   status: {
@@ -64,7 +65,14 @@ const articleSchema = new mongoose.Schema({
       default: "",
       trim: true,
       maxlength: [100, 'Credit cannot exceed 100 characters']
-    } 
+    },
+    // One line under the photo: who or what it shows
+    caption: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: [200, 'Caption cannot exceed 200 characters']
+    }
   }],
   
   credits: {

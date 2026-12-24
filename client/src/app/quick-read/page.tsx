@@ -28,11 +28,16 @@ const getQuickReadSummary = (article: Article) => {
   return cleanText;
 };
 
+export const metadata = {
+  title: "Flash Read",
+  description: "Quick summaries of the latest Thrissur stories.",
+  alternates: { canonical: "/quick-read" },
+};
+
 export default async function QuickReadPage() {
   let data = { articles: [] as Article[] };
   try {
     data = await fetchArticles();
-    console.log("RAW FEED DATA:", JSON.stringify(data.articles.slice(0, 3), null, 2));
   } catch (err) {
     console.error(err);
   }
@@ -40,17 +45,19 @@ export default async function QuickReadPage() {
   const articles = data.articles || [];
 
   return (
-    <div className="fixed inset-0 bg-gray-50 dark:bg-[#0a0a0a] z-50 flex justify-center selection:bg-[#e3000f]/30">
+    <div data-own-bar className="fixed inset-0 max-md:top-14 bg-page z-50 flex justify-center selection:bg-[#e3000f]/30">
       <Link
         href="/"
-        className="absolute top-6 left-6 z-60 bg-white/80 dark:bg-black/40 backdrop-blur-md p-3 rounded-full text-black dark:text-white border border-gray-200 dark:border-white/10 hover:bg-gray-100 dark:hover:bg-black/60 transition-all active:scale-95 shadow-sm"
+        aria-label="Back to home"
+        className="absolute top-20 left-6 max-md:top-6 max-md:left-7 z-60 bg-white/80 dark:bg-black/40 backdrop-blur-md p-3 rounded-full text-fg border border-line hover:bg-gray-100 dark:hover:bg-black/60 transition active:scale-95 "
       >
-        <ArrowLeft className="w-6 h-6" />
+        <ArrowLeft className="w-6 h-6 max-md:w-5 max-md:h-5" />
       </Link>
 
       {/* Inside your QuickReadPage return statement */}
-      <div className="w-full md:max-w-none h-dvh overflow-y-auto snap-y snap-mandatory scroll-smooth bg-gray-50 dark:bg-[#0a0a0a] hide-scrollbar">
-        {articles.map((item) => {
+      <div className="w-full md:max-w-none h-dvh max-md:h-full overflow-y-auto snap-y snap-mandatory scroll-smooth bg-page hide-scrollbar">
+        <h1 className="sr-only">Flash read: quick summaries of the latest stories</h1>
+        {articles.map((item, index) => {
           // ⚡ Check if the item is an advertisement (adjust property based on your API)
           if (item.category === "Advertisement") {
             return <InteractiveAdCard key={`ad-${item._id}`} ad={item} />;
@@ -61,6 +68,7 @@ export default async function QuickReadPage() {
             <InteractiveShortCard
               key={`article-${item._id}`}
               article={item as Article}
+              priority={index === 0}
               summaryText={getQuickReadSummary(item as Article)}
             />
           );

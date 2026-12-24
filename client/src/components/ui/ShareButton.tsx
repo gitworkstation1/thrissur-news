@@ -1,30 +1,32 @@
 "use client";
-import { Share2 } from "lucide-react";
+import { useState } from "react";
+import { Share2, Check } from "lucide-react";
 
-export default function ShareButton({ title, url }: { title: string, url: string }) {
+export default function ShareButton({ title, url }: { title: string; url: string }) {
+  const [copied, setCopied] = useState(false);
+
   const handleShare = async () => {
     try {
       if (navigator.share) {
-        await navigator.share({
-          title: title,
-          url: url,
-        });
+        await navigator.share({ title, url });
       } else {
-        // Fallback: Copy to clipboard if Web Share API isn't supported
+        // Fallback: copy to clipboard and confirm inline (no blocking alert)
         await navigator.clipboard.writeText(url);
-        alert("Link copied to clipboard!");
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
       }
-    } catch (error) {
-      console.error("Error sharing:", error);
+    } catch {
+      /* user cancelled */
     }
   };
 
   return (
-    <button 
+    <button
       onClick={handleShare}
       className="flex items-center gap-2 hover:text-red-600 transition-colors font-semibold ml-auto"
     >
-      <Share2 className="w-4 h-4" /> Share
+      {copied ? <Check className="w-4 h-4 text-green-600" /> : <Share2 className="w-4 h-4" />}
+      {copied ? "Link copied" : "Share"}
     </button>
   );
 }
