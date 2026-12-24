@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const CategorySettings = require('../models/CategorySettings');
+const requireAdmin = require('../middleware/requireAdmin');
 
 // GET: Fetch all categories, sorted by their order number
 router.get('/', async (req, res) => {
@@ -13,7 +14,7 @@ router.get('/', async (req, res) => {
 });
 
 // ⚡ POST: Add a single new category
-router.post('/', async (req, res) => {
+router.post('/', requireAdmin, async (req, res) => {
   try {
     const { name, isVisible, order } = req.body;
     
@@ -38,7 +39,7 @@ router.post('/', async (req, res) => {
 });
 
 // POST: Bulk initialize/update categories (useful for initial setup)
-router.post('/bulk', async (req, res) => {
+router.post('/bulk', requireAdmin, async (req, res) => {
   try {
     const { categories } = req.body;
     // Clears existing categories and replaces them with the new array
@@ -52,7 +53,7 @@ router.post('/bulk', async (req, res) => {
 
 // ⚡ PUT: Bulk update category orders (for drag and drop)
 // PLACED ABOVE `/:id` SO IT DOES NOT GET INTERCEPTED
-router.put('/reorder/bulk', async (req, res) => {
+router.put('/reorder/bulk', requireAdmin, async (req, res) => {
   try {
     const { categories } = req.body; // Expects array of { _id, order }
     
@@ -72,7 +73,7 @@ router.put('/reorder/bulk', async (req, res) => {
 });
 
 // PUT: Update a specific category (e.g., toggle visibility from Admin Dashboard)
-router.put('/:id', async (req, res) => {
+router.put('/:id', requireAdmin, async (req, res) => {
   try {
     const updatedCategory = await CategorySettings.findByIdAndUpdate(
       req.params.id, 
@@ -86,7 +87,7 @@ router.put('/:id', async (req, res) => {
 });
 
 // ⚡ DELETE: Remove a category
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireAdmin, async (req, res) => {
   try {
     await CategorySettings.findByIdAndDelete(req.params.id);
     res.json({ message: "Category deleted successfully" });
@@ -96,4 +97,4 @@ router.delete('/:id', async (req, res) => {
 });
 
 // ⚡ EXPORT MUST ALWAYS BE AT THE VERY BOTTOM
-module.exports = router;
+module.exports = router;

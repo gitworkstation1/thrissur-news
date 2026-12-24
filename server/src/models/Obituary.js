@@ -1,13 +1,6 @@
 // server/src/models/Obituary.js
 const mongoose = require('mongoose');
 
-const THRISSUR_WARDS = [
-  "Thrissur Central", "East Fort", "Viyyur", "Ollur", 
-  "Cheruthuruthy", "Kodungallur", "Guruvayur", "Puthukkad",
-  "Chavakkad", "Kunnamkulam", "Wadakkanchery", "Anthikkad",
-  "All Places", ""
-];
-
 const obituarySchema = new mongoose.Schema({
   headline: { 
     type: String, 
@@ -27,12 +20,16 @@ const obituarySchema = new mongoose.Schema({
     default: 'published'
   },
   location: {
-    ward: { type: String, required: false, enum: THRISSUR_WARDS },
+    ward: { type: String, required: false, trim: true }, // any place made in the Territory Manager
     landmark: { 
       type: String,
       trim: true,
       maxlength: [150, "Landmark cannot exceed 150 characters"]
     }
+  },
+  credits: {
+    reporter: { name: { type: String, trim: true, default: "", maxlength: 100 }, avatarUrl: { type: String, default: "" } },
+    photographer: { name: { type: String, trim: true, default: "", maxlength: 100 }, avatarUrl: { type: String, default: "" } }
   },
   media: [{
     type: { type: String, enum: ['image'], default: 'image' },

@@ -1,204 +1,299 @@
-  /* src/app/globals.css */
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=Manjari:wght@400;700&display=swap');
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+@plugin "@tailwindcss/typography";
 
-  @import "tailwindcss";
-  @custom-variant dark (&:where(.dark, .dark *));
-  @plugin "@tailwindcss/typography"; /* <-- Add this line */
+/* ==========================================================================
+   Fides News design system
+   1. Tokens   2. Type   3. G2 corners   4. Motion   5. Materials & controls
+   ========================================================================== */
 
-  /* ... the rest of your CSS ... */
-
-  /* --- THEME TOGGLE VIEW TRANSITION --- */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
+/* 1. TOKENS ---------------------------------------------------------------
+   Every reader-facing colour is a variable that flips in dark mode, so components
+   only say bg-tile / text-fg and never need a separate dark: version. */
+:root {
+  --page: #f5f5f7;
+  --tile: #ffffff;
+  --fill: rgba(0, 0, 0, 0.05);
+  --fill-strong: rgba(0, 0, 0, 0.09);
+  --fg: #1d1d1f;
+  --fg2: #636368; /* 4.5:1 or better on every light surface, grey pills included */
+  --line: rgba(0, 0, 0, 0.1);
+  --bar: rgba(250, 250, 252, 0.8);
+  --accent: #d6000e;
+  color-scheme: light;
+}
+.dark {
+  --page: #000000;
+  --tile: #1c1c1e;
+  --fill: rgba(255, 255, 255, 0.1);
+  --fill-strong: rgba(255, 255, 255, 0.17);
+  --fg: #f5f5f7;
+  --fg2: #a1a1a6;
+  --line: rgba(255, 255, 255, 0.14);
+  --bar: rgba(22, 22, 23, 0.8);
+  --accent: #ff453a;
+  color-scheme: dark;
 }
 
-::view-transition-new(root) {
-  z-index: 9999; /* Guarantees the new theme always expands OVER the old one */
-  animation: theme-burst 0.4s ease-out forwards;
-}
+@theme inline {
+  --color-page: var(--page);
+  --color-tile: var(--tile);
+  --color-fill: var(--fill);
+  --color-fill-strong: var(--fill-strong);
+  --color-fg: var(--fg);
+  --color-fg2: var(--fg2);
+  --color-line: var(--line);
+  --color-accent: var(--accent); /* red that stays readable as text in both themes */
 
-@keyframes theme-burst {
-  from {
-    clip-path: circle(0px at var(--click-x, 50%) var(--click-y, 50%));
-  }
-  to {
-    /* 150vmax ensures the circle perfectly covers the screen no matter where you clicked */
-    clip-path: circle(150vmax at var(--click-x, 50%) var(--click-y, 50%));
-  }
-}
-
-  /* Ensure dark mode has smooth background transitions */
-  body {
-    transition: background-color 0.3s ease, color 0.3s ease;
-  }
-
-  /* ⚡ ADD THIS THEME BLOCK */
-@theme {
+  --font-sans: -apple-system, "SF Pro Text", var(--font-inter), var(--font-anek), system-ui, sans-serif;
   --font-headline: var(--font-anek), sans-serif;
-  --font-body: var(--font-mukta), sans-serif;
+  --font-body: var(--font-inter), var(--font-anek), sans-serif;
 }
 
-/* Your existing CSS below... */
+@theme {
+  --color-brand: #e3000f; /* masthead red, used as a fill */
+  --color-brand-deep: #b5000c;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 22px;
+  --radius-3xl: 28px;
+  --ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-swift: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Type: 12 14 16 18 20 24 30 36, plus 26 for the story headline on phones */
+  --text-story: 1.625rem;
+
+  /* Two shadows: resting controls, and things that float over the page */
+  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.06);
+  --shadow-float: 0 2px 6px rgba(0, 0, 0, 0.08), 0 12px 32px rgba(0, 0, 0, 0.16);
+}
+
+/* 2. TYPE ----------------------------------------------------------------- */
+body {
+  font-family: var(--font-sans);
+  letter-spacing: -0.011em;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Story headlines. Anek Malayalam comes first so long Malayalam headlines set well. */
+.font-display {
+  font-family: var(--font-anek), -apple-system, system-ui, sans-serif;
+  font-variation-settings: "wdth" 96;
+  letter-spacing: -0.012em;
+  text-wrap: pretty;
+}
+
+/* Large interface titles */
+.font-title {
+  font-family: -apple-system, "SF Pro Display", var(--font-inter), var(--font-anek), system-ui, sans-serif;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+/* 3. G2 CORNERS -----------------------------------------------------------
+   An ordinary border-radius joins a straight edge to a circle, so curvature jumps at the join (G1).
+   These corners ease into the curve from zero curvature (G2), like Apple hardware and app icons.
+   They apply to the ordinary rounded-lg / xl / 2xl / 3xl classes, so the layout code needs nothing special.
+     - Chrome, Edge, Android: native corner-shape on everything
+     - Safari, Firefox: photos get the same curve with clip-path: shape(); outlined boxes keep a normal curve
+     - Older browsers: a normal rounded corner */
+@supports (corner-shape: squircle) {
+  :root { --radius-lg: 17px; --radius-xl: 24px; --radius-2xl: 38px; --radius-3xl: 48px; }
+  [class*="rounded-"]:not(.rounded-full) { corner-shape: squircle; }
+  .rounded-full { corner-shape: superellipse(1.06); }
+}
+@supports (not (corner-shape: squircle)) and (clip-path: shape(from 0 0, line to 1px 1px)) {
+  .overflow-hidden:is(.rounded-xl, .rounded-2xl):not(.border, .border-2, [class*="shadow"], a, button, .fixed) {
+    --c: 28px;
+    border-radius: 0;
+    clip-path: shape(
+      from 0 var(--c),
+      curve to var(--c) 0 with 0 0 / 0 0,
+      line to calc(100% - var(--c)) 0,
+      curve to 100% var(--c) with 100% 0 / 100% 0,
+      line to 100% calc(100% - var(--c)),
+      curve to calc(100% - var(--c)) 100% with 100% 100% / 100% 100%,
+      line to var(--c) 100%,
+      curve to 0 calc(100% - var(--c)) with 0 100% / 0 100%,
+      close
+    );
+  }
+}
+
+/* 4. MOTION ---------------------------------------------------------------
+   Only transform, opacity and clip-path are animated: the graphics chip handles those,
+   so scrolling stays smooth while they run. */
+:root {
+  --spring: linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.047, 1.054 24%, 1.041, 1.01 33%, 0.998 40%, 1);
+}
+
+/* Speeds: hover and press 120ms, menus and panels 240ms */
+@theme { --default-transition-duration: 120ms; }
+
+/* Everything you press answers straight away. In the base layer, so a component can still choose its own. */
 @layer base {
-  :root {
-    /* ... */
+  :where(button, [role="button"], a) { transition: opacity 120ms, scale 120ms var(--ease-glide); }
+  :where(button, [role="button"]):active:not(:disabled) { scale: 0.96; }
+  :where(a):active { opacity: 0.65; }
+  :where(button:not(:disabled), [role="button"]) { cursor: pointer; }
+}
+
+/* Changing light/dark: every colour switches at once instead of hundreds of separate fades */
+html.theme-switching, html.theme-switching *, html.theme-switching *::before, html.theme-switching *::after { transition: none !important; }
+
+/* Section titles share one look: 20px bold over a short red rule */
+.section-title { display: inline-block; font-size: 1.25rem; line-height: 1.75rem; font-weight: 700; color: var(--fg); padding-bottom: 0.25rem; border-bottom: 3px solid var(--color-brand); }
+
+/* Things you press give slightly under your finger */
+.press { transition: scale 0.5s var(--spring), background-color 0.25s, color 0.25s, opacity 0.25s; }
+.press:active { scale: 0.96; transition-duration: 0.12s, 0.25s, 0.25s, 0.25s; }
+
+/* Photo inside a story tile leans in on hover */
+.zoom { transition: scale 0.9s var(--ease-glide); }
+@media (hover: hover) {
+  .group:hover .zoom { scale: 1.035; }
+}
+
+/* Lead photo drifts as it leaves the screen. Tied to scroll position by the browser, no JavaScript. */
+@keyframes drift { to { transform: translateY(7%) scale(1.06); } }
+@keyframes fill-x { from { transform: scaleX(0); } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.94) translateY(8px); } }
+@keyframes ticker { to { transform: translate3d(-50%, 0, 0); } }
+@supports (animation-timeline: view()) {
+  .drift { animation: drift linear both; animation-timeline: view(); animation-range: exit; }
+  .read-progress { animation: fill-x linear both; animation-timeline: scroll(root); }
+}
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes sheet-in { from { opacity: 0; transform: translateY(24px); } }
+.sheet-in { animation: sheet-in 0.24s var(--ease-glide) backwards; }
+.fade-in { animation: fade-in 0.35s both; }
+/* Soft edge under a scrolling card: there is more below. It clears when the reader reaches the end. */
+@keyframes clear-edge { to { opacity: 0; } }
+@supports (animation-timeline: scroll()) {
+  .more-below { animation: clear-edge linear both; animation-timeline: scroll(nearest); animation-range: calc(100% - 64px) 100%; }
+}
+/* Latest News strip: stays at the top while reading. Pages with their own pinned bar keep theirs instead.
+   --bar is the height it takes, so floating controls sit below it. */
+:root { --bar: 0px; }
+body:has(.ticker-bar):not(:has([data-own-bar])) { --bar: 44px; }
+body:not(:has([data-own-bar])) .ticker-bar { position: sticky; top: 0; z-index: 96; }
+
+/* Area and theme buttons, once the header has scrolled away */
+@keyframes pill-in-a { from { opacity: 0; transform: scale(0.92); } }
+@keyframes pill-in-b { from { opacity: 0; transform: scale(0.92); } }
+.pill-in-a { animation: pill-in-a 0.24s var(--ease-glide) backwards; }
+.pill-in-b { animation: pill-in-b 0.24s var(--ease-glide) backwards; }
+
+/* Bottom bar: the highlight and the items move together */
+.dock-spring { transition: translate 0.42s var(--ease-glide), scale 0.24s, opacity 0.2s; }
+.dock-item { transition: flex-grow 0.42s var(--ease-glide), color 0.16s, scale 0.12s; }
+
+/* Dashboard: a view settles in, cards follow one after another, a wrong password nudges the card */
+@keyframes view-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes nudge { 20% { transform: translateX(-8px); } 45% { transform: translateX(6px); } 70% { transform: translateX(-3px); } }
+.view-in { animation: view-in 0.32s var(--ease-glide) backwards; }
+.card-in { animation: view-in 0.36s var(--ease-glide) backwards; animation-delay: calc(var(--i, 0) * 35ms); }
+@keyframes menu-in { from { opacity: 0; transform: scale(0.97) translateY(-4px); } }
+.menu-in { animation: menu-in 0.18s var(--ease-glide); }
+.nudge { animation: nudge 0.36s ease-out; }
+
+/* Page skeleton: appears at once, then breathes until the page is ready */
+@keyframes skeleton-pulse { 50% { opacity: 0.45; } }
+.skeleton { animation: fade-in 0.18s ease-out backwards; transition: opacity 0.28s ease-out; view-transition-name: skeleton; }
+.skeleton-pulse { animation: skeleton-pulse 1.5s ease-in-out infinite; }
+.skeleton-out { opacity: 0; pointer-events: none; }
+.skeleton-out .skeleton-pulse { animation-play-state: paused; }
+/* While the skeleton is up it does the whole transition, so the browser's own page fade is switched off:
+   otherwise the old page would ghost through the new one. (It still runs when going back.) */
+nav[aria-label="Quick navigation"] { view-transition-name: dock; }
+::view-transition-group(skeleton) { z-index: 99; }
+::view-transition-group(dock) { z-index: 100; }
+html.page-loading::view-transition-group(*), html.page-loading::view-transition-old(*), html.page-loading::view-transition-new(*) { animation: none !important; }
+html.page-loading::view-transition-old(*) { display: none; }
+
+/* Live TV springing up in the corner */
+.tv-spring { transition: opacity 0.25s, scale 0.65s var(--spring), translate 0.65s var(--spring); }
+/* Player parked bottom-left: the round buttons on that side move across */
+html[data-tv-corner="bl"] .fab-left { left: auto; right: 1rem; }
+@media (max-width: 767px) {
+  html[data-tv-corner="bl"] .fab-top { left: auto; right: 1rem; }
+  /* While the player is open there is only room for the Flash read icon */
+  html[data-tv-corner] .fab-left { width: 3rem !important; padding-inline: 0 !important; gap: 0 !important; }
+  html[data-tv-corner] .fab-left span { max-width: 0 !important; opacity: 0 !important; }
+}
+
+/* Section preview under the category bar */
+@keyframes unfold { from { opacity: 0; clip-path: inset(0 0 100% 0); } to { opacity: 1; clip-path: inset(0 0 -60px 0); } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+.unfold { animation: unfold 0.42s var(--ease-swift) both; }
+.rise { animation: rise 0.45s var(--ease-glide) both; animation-delay: calc(var(--i, 0) * 40ms + 60ms); }
+
+
+.pop-in { animation: pop-in 0.45s var(--ease-glide) both; }
+
+/* Tapping a story: its photo grows into the article, the rest cross-fades */
+::view-transition-group(.morph) { animation-duration: 0.5s; animation-timing-function: var(--ease-swift); overflow: clip; border-radius: 28px; }
+::view-transition-old(.morph), ::view-transition-new(.morph) { width: 100%; height: 100%; object-fit: cover; }
+::view-transition-old(.page), ::view-transition-old(root) { animation-duration: 0.16s; }
+::view-transition-new(.page), ::view-transition-new(root) { animation-duration: 0.32s; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after,
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
   }
+  .drift { animation: none !important; }
+  .ticker-track { animation: none !important; }
 }
 
-  @layer utilities {
-    .hide-scrollbar {
-      -ms-overflow-style: none !important;
-      scrollbar-width: none !important;
-    }
-    .hide-scrollbar::-webkit-scrollbar {
-      display: none !important;
-      width: 0 !important;
-      height: 0 !important;
-    }
-  }
+/* 5. MATERIALS & CONTROLS ------------------------------------------------- */
+.bar { background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
+.float-shadow { box-shadow: 0 0 0 0.5px var(--line), 0 12px 40px rgba(0, 0, 0, 0.16); }
+.dark .float-shadow { box-shadow: 0 0 0 0.5px var(--line), 0 12px 40px rgba(0, 0, 0, 0.6); }
 
+:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 65%, transparent); outline-offset: 2px; }
+/* Scrollbar. Computers: a thin red line that thickens under the mouse. Phones: none. */
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-thumb { border: 4.5px solid transparent; border-radius: 99px; background: var(--color-brand) padding-box; min-height: 56px; }
+::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { border-width: 2px; }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--color-brand) transparent; } }
+@media (max-width: 767px), (hover: none) {
+  ::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  * { scrollbar-width: none; }
+}
+::selection { background: rgba(227, 0, 15, 0.2); }
 
+html { background: var(--page); -webkit-tap-highlight-color: transparent; }
 
-  /* ==========================================
-    PREMIUM GLOBAL SCROLLBAR 
-    ========================================== */
+/* Never let one wide element make the whole page scroll sideways on phones.
+   (clip, unlike hidden, doesn't break sticky headers) */
+html, body { overflow-x: clip; }
 
-  /* 1. Set Firefox standards */
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(156, 163, 175, 0.5) transparent;
-  }
-
-  /* 2. Set WebKit (Chrome/Edge/Safari) standards */
-  ::-webkit-scrollbar {
-    width: 5px;  /* Ultra-thin vertical scrollbar */
-    height: 5px; /* Ultra-thin horizontal scrollbar */
-  }
-
-  ::-webkit-scrollbar-track {
-    background: transparent; /* Invisible track */
-  }
-
-  /* 3. The Scrollbar Thumb (Light Mode Default) */
-  ::-webkit-scrollbar-thumb {
-    background-color: rgba(156, 163, 175, 0.5); /* Subtle gray */
-    border-radius: 10px;
-  }
-
-  /* 4. The Scrollbar Thumb (Dark Mode) */
-  .dark ::-webkit-scrollbar-thumb {
-    background-color: rgba(75, 85, 99, 0.5); /* Darker gray for dark mode */
-  }
-
-  /* 5. Hover Effect - Brand Red Pop! */
-  ::-webkit-scrollbar-thumb:hover {
-    background-color: #e3000f;
-  }
-
-
-  /* Hide scrollbar for the Shorts feed */
-  .hide-scrollbar::-webkit-scrollbar {
-    display: none;
-  }
-  .hide-scrollbar {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-  }
-
-
-
-/* ==========================================
-   PREMIUM GLOBAL SCROLLBAR 
-   ========================================== */
-
-/* 1. Set Firefox standards */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(156, 163, 175, 0.5) transparent;
+@layer utilities {
+  .hide-scrollbar { -ms-overflow-style: none !important; scrollbar-width: none !important; }
+  .hide-scrollbar::-webkit-scrollbar { display: none !important; }
 }
 
-/* 2. Set WebKit (Chrome/Edge/Safari) standards */
-::-webkit-scrollbar {
-  width: 5px;  /* Ultra-thin vertical scrollbar */
-  height: 5px; /* Ultra-thin horizontal scrollbar */
-}
+/* Article text */
+.article-body { color: var(--fg); font-size: 1.125rem; line-height: 1.8; overflow-wrap: break-word; }
+.article-body p { margin-block: 0 1.25rem; text-align: left; hyphens: none; }
+.article-body :is(h2, h3) { margin-block: 2rem 0.75rem; line-height: 1.4; }
+.article-body :is(ul, ol, blockquote) { margin-block: 1.25rem; }
+.article-body iframe, .article-body .ql-video { width: 100% !important; aspect-ratio: 16 / 9 !important; height: auto !important; border-radius: 14px; margin-block: 1.5rem; }
 
-::-webkit-scrollbar-track {
-  background: transparent; /* Invisible track */
-}
+/* Live TV expanded: lift the page content above the header while it is open */
+.page-root:has([data-tv="expanded"]) { z-index: 1000; }
 
-/* 3. The Scrollbar Thumb (Light Mode Default) */
-::-webkit-scrollbar-thumb {
-  background-color: rgba(156, 163, 175, 0.5); /* Subtle gray */
-  border-radius: 10px;
-}
-
-/* 4. The Scrollbar Thumb (Dark Mode) */
-.dark ::-webkit-scrollbar-thumb {
-  background-color: rgba(75, 85, 99, 0.5); /* Darker gray for dark mode */
-}
-
-/* 5. Hover Effect - Brand Red Pop! */
-::-webkit-scrollbar-thumb:hover {
-  background-color: #e3000f;
-}
-
-
-/* Hide scrollbar for the Shorts feed */
-.hide-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-.hide-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
-
-/* Fix for embedded videos in the Rich Text Editor */
-.article-body iframe, 
-.article-body .ql-video {
-  width: 100% !important;
-  aspect-ratio: 16 / 9 !important;
-  height: auto !important;
-  border-radius: 0.75rem;
-  margin-top: 1.5rem;
-  margin-bottom: 1.5rem;
-  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
-}
-
-/* --- LIQUID GLASS MATERIAL DRESSING --- */
-.glass-material {
-  border-radius: 9999px; /* Ensures a perfect pill/circle shape */
-  background: linear-gradient(180deg, rgba(255,255,255,0.4), rgba(255,255,255,0.1));
-  box-shadow:
-    0 10px 30px rgba(0, 0, 0, 0.1),
-    inset 0 1px 1px rgba(255, 255, 255, 0.6),
-    inset 0 -4px 10px rgba(255, 255, 255, 0.1),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.2);
-  /* The fallback for Safari/Firefox */
-  backdrop-filter: blur(12px); 
-  -webkit-backdrop-filter: blur(12px);
-}
-
-/* Make it look good in dark mode too */
-.dark .glass-material {
-  background: linear-gradient(180deg, rgba(30,30,40,0.4), rgba(30,30,40,0.1));
-  box-shadow:
-    0 10px 30px rgba(0, 0, 0, 0.5),
-    inset 0 1px 1px rgba(255, 255, 255, 0.2),
-    inset 0 -4px 10px rgba(255, 255, 255, 0.02),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-}
-  /* Fix for embedded videos in the Rich Text Editor */
-  .article-body iframe, 
-  .article-body .ql-video {
-    width: 100% !important;
-    aspect-ratio: 16 / 9 !important;
-    height: auto !important;
-    border-radius: 0.75rem;
-    margin-top: 1.5rem;
-    margin-bottom: 1.5rem;
-    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
-  }
+/* Liquid glass, kept for small controls that sit on photos (see components/ui/LiquidGlassButton) */
+.glass-material, .glass-smoke { border-radius: 9999px; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.glass-material { background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.25)); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12), inset 0 1px 1px rgba(255, 255, 255, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.2); }
+.dark .glass-material { background: linear-gradient(180deg, rgba(60, 60, 67, 0.5), rgba(40, 40, 45, 0.3)); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.2), inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.glass-smoke { background: linear-gradient(180deg, rgba(20, 20, 24, 0.42), rgba(20, 20, 24, 0.26)); box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.18); }

@@ -1,20 +1,13 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Your existing image configuration
+  // Lets a story photo grow into the article page when it's tapped (see StoryImage).
+  experimental: { viewTransition: true },
+
+  // Images are resized/compressed by Cloudinary itself (see src/lib/cloudinaryLoader.ts):
+  // phones download a WebP sized for the slot instead of the full camera original.
   images: {
-    unoptimized: true, 
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: 'res.cloudinary.com',
-        pathname: '/**',
-      },
-      {
-        protocol: 'https',
-        hostname: 'picsum.photos',
-        pathname: '/**',
-      }
-    ],
+    loader: 'custom',
+    loaderFile: './src/lib/cloudinaryLoader.ts',
   },
   
   // --- ⚡ NEW: The Security Proxy Tunnel for Cookies ---

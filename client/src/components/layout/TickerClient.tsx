@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Pause, Play } from "lucide-react";
+import { langOf } from "@/lib/format";
 
 // Accept initialSpeed as a prop
 export default function TickerClient({ articles, initialSpeed }: { articles: any[], initialSpeed: number }) {
   // Initialize state with the database speed
   const [speed, setSpeed] = useState<number>(initialSpeed);
+  const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     // Listen for the live updates from the AppSettings admin panel
@@ -20,55 +23,45 @@ export default function TickerClient({ articles, initialSpeed }: { articles: any
     return () => window.removeEventListener("tickerSpeedChanged", handleSpeedChange);
   }, []);
 
-  return (
-    <div className="flex-1 h-full overflow-hidden relative flex items-center ml-[90px] md:ml-[140px]">
-      {/* 1. Make the CSS static. Remove the duration from here! */}
-      <style>
-        {`
-          @keyframes ticker {
-            0% { transform: translateX(0); }
-            100% { transform: translateX(-50%); }
-          }
-          .animate-ticker {
-            display: flex;
-            flex-wrap: nowrap; /* ⚡ Prevents the flexbox from stacking */
-            white-space: nowrap; /* ⚡ Forces text into a single line */
-            width: max-content; 
-            animation-name: ticker;
-            animation-timing-function: linear;
-            animation-iteration-count: infinite;
-            will-change: transform;
-          }
-          .animate-ticker:hover {
-            animation-play-state: paused;
-          }
-        `}
-      </style>
-
-      {/* 2. ⚡ Apply the dynamic speed directly inline here */}
-      <div 
-        key={speed} // ⚡ THE MAGIC FIX: Forces the browser to restart the animation!
-        className="animate-ticker flex items-center"
-        style={{ animationDuration: `${speed}s` }}
-      >
-        {articles.map((article, index) => (
-          <div key={article._id || index} className="flex items-center">
-            <Link
-              href={`/full-coverage/${article._id}`}
-              className="hover:opacity-70 hover:underline underline-offset-4 transition-all text-xs md:text-sm font-bold tracking-wide"
-            >
-              {article.headline}
-            </Link>
-            {/* Separator Pipe */}
-            <span className="mx-6 text-gray-500 dark:text-gray-400 font-light">
-              |
-            </span>
-          </div>
-        ))}
-      </div>
-
-      {/* --- RIGHT EDGE FADE OUT --- */}
-      <div className="absolute right-0 top-0 bottom-0 w-12 md:w-24 bg-gradient-to-l from-black dark:from-white to-transparent z-10 pointer-events-none transition-colors duration-300"></div>
+  // The list is drawn twice and moves by exactly one list, so the loop has no visible jump
+  const list = (copy: boolean) => (
+    <div className="flex shrink-0 items-center" aria-hidden={copy || undefined}>
+      {articles.map((article, index) => (
+        <div key={article._id || index} className="flex shrink-0 items-center whitespace-nowrap">
+          <Link
+            href={`/full-coverage/${article._id}`}
+            lang={langOf(article.headline)}
+            tabIndex={copy ? -1 : undefined}
+            className="flex h-11 items-center text-xs max-md:text-sm md:h-11 font-semibold transition-opacity hover:opacity-70 md:text-sm"
+          >
+            {article.headline}
+          </Link>
+          <span className="mx-6 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" aria-hidden="true" />
+        </div>
+      ))}
     </div>
+  );
+
+  return (
+    <>
+    <div className="relative ml-[92px] flex h-full flex-1 items-center overflow-hidden [mask-image:linear-gradient(to_right,transparent,#000_20px,#000_calc(100%-56px),transparent)] md:ml-[132px] motion-reduce:overflow-x-auto md:[mask-image:linear-gradient(to_right,transparent,#000_32px,#000_calc(100%-120px),transparent)]">
+      <div
+        key={speed} // restart cleanly when the admin changes the speed
+        className="ticker-track flex w-max will-change-transform focus-within:[animation-play-state:paused] hover:[animation-play-state:paused] active:[animation-play-state:paused]"
+        style={{ animation: `ticker ${speed * 2}s linear infinite`, ...(paused && { animationPlayState: "paused" }) }}
+      >
+        {list(false)}
+        {list(true)}
+      </div>
+    </div>
+    <button
+      type="button"
+      onClick={() => setPaused(!paused)}
+      aria-label={paused ? "Play headlines" : "Pause headlines"}
+      className="flex h-11 w-11 shrink-0 items-center justify-center opacity-70 transition-opacity hover:opacity-100 motion-reduce:hidden"
+    >
+      {paused ? <Play className="h-4 w-4 fill-current" /> : <Pause className="h-4 w-4 fill-current" />}
+    </button>
+    </>
   );
 }

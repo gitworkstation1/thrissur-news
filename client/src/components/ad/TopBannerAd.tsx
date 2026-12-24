@@ -1,6 +1,7 @@
 import GoogleAd from "./GoogleAd";
-import Image from "next/image"; 
+import Image from "@/components/ui/SafeImage";
 import { fetchArticles } from "@/lib/api";
+import { ADSENSE_CLIENT } from "@/lib/site";
 import TopAdWrapper from "./TopAdWrapper"; // ⚡ IMPORT THE NEW WRAPPER
 
 export default async function TopBannerAd() {
@@ -19,47 +20,51 @@ export default async function TopBannerAd() {
     console.error("Failed to fetch custom ads", error);
   }
   
+  // Nothing booked and no AdSense configured: render nothing instead of an empty box.
+  if (!customAd && !isDevelopment && !ADSENSE_CLIENT) return null;
+
   return (
     // ⚡ WRAP THE ENTIRE COMPONENT OUTPUT
     <TopAdWrapper>
-      <div className="w-full bg-white dark:bg-[#111] border-b border-gray-100 dark:border-gray-800 flex justify-center transition-colors duration-300">
+      <aside aria-label="Advertisement" className="w-full bg-tile border-b border-line flex justify-center">
         
         {customAd ? (
           /* --- RENDER CUSTOM ADMIN AD --- */
           <a 
             href={customAd.externalLink || "#"} 
             target="_blank" 
-            rel="noopener noreferrer"
-            className="block w-full h-[60px] md:h-[100px] overflow-hidden shadow-sm hover:shadow-md transition-shadow relative group bg-gray-100 dark:bg-gray-900"
+            rel="noopener noreferrer sponsored"
+            className="block w-full h-[60px] md:h-[100px] overflow-hidden relative group bg-fill"
           >
             <Image 
-              src={customAd.media?.[0]?.url || "https://picsum.photos/1920/100"} 
+              src={customAd.media?.[0]?.url || "/placeholder.svg"} 
               alt={customAd.headline || "Advertisement"}
               fill
-              sizes="100vw"
-              className="object-cover"
+              sizes="(max-width: 768px) 100vw, 1200px"
+              loading="eager"
+              className="object-contain"
             />
             {/* Subtle sponsored badge */}
-            <div className="absolute top-0 right-0 bg-black/60 backdrop-blur-md text-[8px] text-white font-black uppercase tracking-widest px-2 py-0.5 rounded-bl-lg z-10">
+            <div className="absolute top-0 right-0 bg-black/60 backdrop-blur-md text-xs max-md:text-sm text-white font-semibold px-2 py-0.5 rounded-bl-lg z-10">
               Sponsored
             </div>
           </a>
         ) : isDevelopment ? (
           /* --- RENDER PLACEHOLDER FALLBACK --- */
-          <div className="w-full h-[60px] md:h-[100px] bg-gray-50/50 dark:bg-white/[0.02] border-y border-dashed border-gray-300 dark:border-gray-700 flex items-center justify-center text-center transition-colors">
-            <span className="text-[10px] text-gray-400 dark:text-gray-600 font-medium uppercase tracking-[0.2em] select-none">
+          <div className="w-full h-[60px] md:h-[100px] bg-gray-50/50 dark:bg-white/[0.02] border-y border-dashed border-line flex items-center justify-center text-center transition-colors">
+            <span className="text-xs max-md:text-sm text-fg2 font-medium tracking-[0.2em] select-none">
               Advertisement
             </span>
           </div>
         ) : (
           /* --- RENDER GOOGLE ADSENSE FALLBACK --- */
           <GoogleAd 
-            adSlot="YOUR_LEADERBOARD_AD_ID" 
+            adSlot={process.env.NEXT_PUBLIC_ADSENSE_SLOT_TOP || ""} 
             className="w-full h-[60px] md:h-[100px]" 
           />
         )}
 
-      </div>
+      </aside>
     </TopAdWrapper>
   );
 }

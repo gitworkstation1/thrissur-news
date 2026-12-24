@@ -1,5 +1,6 @@
 "use client";
 import React, { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Cropper, { ReactCropperElement } from "react-cropper";
 // import "cropperjs/dist/cropper.css";
 import { X, Crop } from "lucide-react";
@@ -44,26 +45,28 @@ export default function ImageCropperModal({ imageSrc, onCropDone, onCancel }: Im
     return "";
   };
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Crop photo" className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+      {/* Cropper styles load only when an admin opens the cropper (was loaded on every public page before) */}
+      <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.css" precedence="default" />
         
-      <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-white/10 w-full max-w-4xl rounded-2xl overflow-hidden shadow-2xl flex flex-col">
+      <div className="pop-in bg-tile border border-line w-full max-w-4xl rounded-3xl overflow-hidden shadow-float flex flex-col">
         
-        <div className="flex items-center justify-between p-4 border-b border-gray-100 dark:border-white/10">
-          <h3 className="font-black text-gray-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
-            <Crop className="w-5 h-5 text-red-600" /> CROP IMAGE
+        <div className="flex items-center justify-between p-4 border-b border-line">
+          <h3 className="text-lg font-bold text-fg flex items-center gap-2">
+            <Crop className="w-5 h-5 text-accent" /> Crop photo
             {/* Dynamic Label */}
-            <span className="text-gray-500 dark:text-gray-400 text-xs font-bold bg-gray-100 dark:bg-white/10 px-2 py-1 rounded-md ml-2 tracking-normal">
+            <span className="text-fg2 text-sm font-semibold ml-1">
               {getRatioLabel()}
             </span>
           </h3>
-          <button type="button" onClick={onCancel} className="p-1.5 text-gray-500 hover:text-gray-900 dark:hover:text-white bg-gray-100 dark:bg-white/10 rounded-full transition-colors">
+          <button type="button" aria-label="Close" onClick={onCancel} className="grid h-11 w-11 place-items-center text-fg bg-fill hover:bg-fill-strong rounded-full transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* ⚡ NEW: ASPECT RATIO TOOLBAR */}
-        <div className="flex items-center justify-start sm:justify-center gap-2 p-3 bg-gray-50 dark:bg-black/20 border-b border-gray-100 dark:border-white/10 overflow-x-auto custom-scrollbar">
+        <div className="flex items-center justify-start sm:justify-center gap-2 p-3 border-b border-line overflow-x-auto custom-scrollbar">
           {[
             { label: '16:9 (Hero)', value: 16 / 9 },
             { label: '4:3 (Standard)', value: 4 / 3 },
@@ -84,10 +87,10 @@ export default function ImageCropperModal({ imageSrc, onCropDone, onCancel }: Im
                     cropperRef.current.cropper.setAspectRatio(ratio.value);
                   }
                 }}
-                className={`px-4 py-1.5 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
+                className={`h-10 px-4 text-sm font-semibold rounded-full transition-all whitespace-nowrap ${
                   isActive 
-                    ? "bg-red-600 text-white shadow-sm" 
-                    : "bg-white dark:bg-white/5 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 border border-gray-200 dark:border-white/5"
+                    ? "bg-fg text-tile" 
+                    : "bg-fill text-fg2 hover:bg-fill-strong"
                 }`}
               >
                 {ratio.label}
@@ -96,7 +99,7 @@ export default function ImageCropperModal({ imageSrc, onCropDone, onCancel }: Im
           })}
         </div>
 
-        <div className="w-full bg-gray-900 h-[50vh] sm:h-[60vh] relative">
+        <div className="w-full bg-gray-900 h-[50vh] sm:h-[60vh] relative overflow-hidden">
           <Cropper
             src={imageSrc}
             style={{ height: "100%", width: "100%" }}
@@ -112,15 +115,16 @@ export default function ImageCropperModal({ imageSrc, onCropDone, onCancel }: Im
           />
         </div>
 
-        <div className="p-4 bg-gray-50 dark:bg-[#1a1a1a] flex justify-end gap-3 border-t border-gray-100 dark:border-white/10">
-          <button type="button" onClick={onCancel} className="px-5 py-2 text-sm font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10 rounded-xl transition-colors border border-gray-200 dark:border-white/10">
+        <div className="p-4 flex justify-end gap-3 border-t border-line">
+          <button type="button" onClick={onCancel} className="h-11 px-5 text-sm font-semibold text-fg bg-fill hover:bg-fill-strong rounded-full transition-colors">
             Cancel
           </button>
-          <button type="button" onClick={handleSave} className="px-5 py-2 text-sm font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors shadow-sm">
+          <button type="button" onClick={handleSave} className="h-11 px-6 text-sm font-semibold text-white bg-brand hover:bg-brand-deep rounded-full transition-colors">
             Apply Crop
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

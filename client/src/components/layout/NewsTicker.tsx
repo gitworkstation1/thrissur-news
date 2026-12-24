@@ -1,5 +1,6 @@
 import { fetchArticles } from "@/lib/api";
-import TickerClient from "./TickerClient"; // ⚡ Import our new client component
+import TickerClient from "./TickerClient";
+import { API_BASE } from "@/lib/site";
 
 export default async function NewsTicker() {
   let articles: any[] = [];
@@ -21,9 +22,9 @@ export default async function NewsTicker() {
     articles = combinedTicker.length > 0 ? combinedTicker : allArticles.slice(0, 8);
 
     // ⚡ 5. Fetch the universal settings for the ticker speed
-    const settingsRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'}/api/settings`, {
-      cache: 'no-store' // Ensure it always gets the freshest speed from MongoDB
-    });
+    // Cached for 60s like the rest of the site. 'no-store' here made EVERY page fully dynamic,
+    // because the ticker sits in the root layout.
+    const settingsRes = await fetch(`${API_BASE}/api/settings`, { next: { revalidate: 60 } });
     
     if (settingsRes.ok) {
       const settings = await settingsRes.json();
@@ -40,11 +41,11 @@ export default async function NewsTicker() {
   if (articles.length === 0) return null;
 
   return (
-    <div className="w-full bg-black dark:bg-white text-white dark:text-black flex items-center h-10 md:h-11 overflow-hidden border-b border-gray-900 dark:border-gray-200 relative z-30 transition-colors duration-300">
+    <section aria-label="Latest headlines" className="ticker-bar w-full bg-black dark:bg-white text-white dark:text-black flex items-center h-11 overflow-hidden border-b border-line relative z-[35]">
       
       {/* --- FIXED BADGE ON LEFT --- */}
-      <div className="absolute left-0 top-0 bottom-0 bg-[#e3000f] text-white font-black text-[10px] md:text-xs uppercase px-3 md:px-5 flex items-center z-20 shadow-[8px_0_20px_-5px_rgba(0,0,0,0.8)] tracking-widest">
-        <span className="w-2 h-2 rounded-full bg-white animate-pulse mr-2 md:mr-3"></span>
+      <div className="absolute left-0 top-0 bottom-0 bg-brand text-white font-semibold text-xs max-md:text-sm md:text-xs px-3 md:px-5 flex items-center z-20 ">
+        <span className="w-2 h-2 rounded-full bg-white mr-2 md:mr-3"></span>
         <span className="hidden md:inline">Latest News</span>
         <span className="md:hidden">Latest</span>
       </div>
@@ -53,6 +54,6 @@ export default async function NewsTicker() {
       {/* ⚡ Pass the global database speed into the client component */}
       <TickerClient articles={articles} initialSpeed={globalSpeed} />
 
-    </div>
+    </section>
   );
 }

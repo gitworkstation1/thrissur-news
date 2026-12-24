@@ -1,13 +1,6 @@
 // server/src/models/Short.js
 const mongoose = require('mongoose');
 
-const THRISSUR_WARDS = [
-  "Thrissur Central", "East Fort", "Viyyur", "Ollur", 
-  "Cheruthuruthy", "Kodungallur", "Guruvayur", "Puthukkad",
-  "Chavakkad", "Kunnamkulam", "Wadakkanchery", "Anthikkad",
-  "All Places", ""
-];
-
 const shortSchema = new mongoose.Schema({
   headline: { 
     type: String, 
@@ -21,7 +14,7 @@ const shortSchema = new mongoose.Schema({
     default: 'published'
   },
   location: {
-    ward: { type: String, required: false, enum: THRISSUR_WARDS },
+    ward: { type: String, required: false, trim: true }, // any place made in the Territory Manager
   },
   media: [{
     type: { type: String, enum: ['youtube-short', 'video'], default: 'youtube-short' },

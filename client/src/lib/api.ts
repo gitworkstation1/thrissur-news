@@ -2,10 +2,26 @@ import { Article } from './types';
 
 // ⚡ BULLETPROOF URL CLEANER
 // We strip out any trailing "/api" so it doesn't double-stack with your fetch functions!
-let API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
-API_URL = API_URL.replace(/\/api\/?$/, '').replace(/\/$/, '');
+import { API_BASE } from './site';
+const API_URL = API_BASE;
 
 // Leave the rest of your file (fetchArticles, etc.) exactly as it is below this line!
+
+// One readable sentence for whatever went wrong, instead of raw server text
+async function send(url: string, options: RequestInit): Promise<any> {
+  let res: Response;
+  try {
+    res = await fetch(url, { credentials: 'include', ...options });
+  } catch {
+    throw new Error("Can't reach the server. Check your connection and try again.");
+  }
+  if (res.ok) return await res.json();
+  const data = await res.json().catch(() => null);
+  if (res.status === 401) throw new Error('Your sign-in has ended. Log out and sign in again.');
+  const reason = [data?.details].flat().filter(Boolean).join('. ') || data?.message || data?.error;
+  throw new Error(data?.message && data?.error ? `${data.message}: ${data.error}` : reason || "The server didn't accept this. Try again in a minute.");
+}
+const asJson = (method: string, body: unknown): RequestInit => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 // 1. Fetch Articles (Now handles category, ward, breaking status, and date)
 export async function fetchArticles(
@@ -18,9 +34,10 @@ export async function fetchArticles(
   isBreaking?: boolean,         // <-- NEW: Added breaking parameter
   date?: string,                 // <-- NEW: Added date parameter
   isAdmin: boolean = false
-): Promise<{ articles: Article[], totalPages: number, currentPage: number }> {
+): Promise<{ articles: Article[], totalPages: number, currentPage: number, total?: number }> {
   
-  let url = `${API_URL}/api/news`;
+  // Readers' browsers go through our own address; the server and the dashboard ask the news server directly
+  let url = typeof window !== "undefined" && !isAdmin && status === "published" ? "/api/stories" : `${API_URL}/api/news`;
   
   const params = new URLSearchParams();
   if (category && category !== 'All') params.append('category', category);
@@ -76,72 +93,25 @@ export async function fetchArticleById(
 
 // 3. Create Article (Tunnel)
 export async function createArticle(articleData: Partial<Article>): Promise<any> {
-  const res = await fetch('/backend/news', { // ⚡ CHANGED to use the proxy tunnel
-    method: 'POST',
-    credentials: 'include', 
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(articleData)
-  });
-  
-  if (!res.ok) {
-    const data = await res.json();
-    throw new Error(data.error || data.details?.[0] || 'Failed to publish article');
-  }
-  
-  return await res.json();
+  return send('/backend/news', asJson('POST', articleData));
 }
 
 // 4. Update Article (Tunnel)
 export async function updateArticle(id: string, articleData: Partial<Article>): Promise<Article> {
-  const res = await fetch(`/backend/news/${id}`, { // ⚡ CHANGED
-    method: 'PUT',
-    credentials: 'include', 
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(articleData),
-  });
-
-  if (!res.ok) {
-    const errorText = await res.text();
-    throw new Error(errorText || 'Failed to update article');
-  }
-
-  return await res.json();
+  return send(`/backend/news/${id}`, asJson('PUT', articleData));
 }
 
 // 5. Delete Article (Tunnel)
 export async function deleteArticle(id: string): Promise<{ message: string }> {
-  const res = await fetch(`/backend/news/${id}`, { // ⚡ CHANGED
-    method: 'DELETE',
-    credentials: 'include', 
-  });
-
-  if (!res.ok) {
-    const errorText = await res.text();
-    throw new Error(errorText || 'Failed to delete article');
-  }
-
-  return await res.json();
+  return send(`/backend/news/${id}`, { method: 'DELETE' });
 }
 
 // 6. Upload Image (Tunnel)
 export async function uploadImage(file: File, headline: string): Promise<string> {
   const formData = new FormData();
   formData.append('image', file);
-  formData.append('headline', headline || 'Untitled-Story'); 
-
-  const res = await fetch('/backend/media/upload', { // ⚡ CHANGED
-    method: 'POST',
-    credentials: 'include', 
-    body: formData 
-  });
-  
-  if (!res.ok) {
-    const data = await res.json();
-    throw new Error(data.error || 'Failed to upload image');
-  }
-  
-  const data = await res.json();
-  return data.url; 
+  formData.append('headline', headline || 'Untitled-Story');
+  return (await send('/backend/media/upload', { method: 'POST', body: formData })).url;
 }
 
 
@@ -170,32 +140,12 @@ export async function fetchStaff(): Promise<any[]> {
 
 // 9. Create Staff Member (Tunnel)
 export async function createStaffMember(staffData: { name: string; role: string; avatarUrl?: string }): Promise<any> {
-  const res = await fetch('/backend/staff', {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(staffData)
-  });
-  
-  if (!res.ok) {
-    const errorData = await res.json();
-    throw new Error(errorData.error || 'Failed to create staff member');
-  }
-  return await res.json();
+  return send('/backend/staff', asJson('POST', staffData));
 }
 
 // 10. Delete Staff Member (Tunnel)
 export async function deleteStaffMember(id: string): Promise<{ message: string }> {
-  const res = await fetch(`/backend/staff/${id}`, {
-    method: 'DELETE',
-    credentials: 'include',
-  });
-  
-  if (!res.ok) {
-    const errorText = await res.text();
-    throw new Error(errorText || 'Failed to delete staff member');
-  }
-  return await res.json();
+  return send(`/backend/staff/${id}`, { method: 'DELETE' });
 }
 
 
@@ -204,7 +154,7 @@ export async function deleteStaffMember(id: string): Promise<{ message: string }
 // Fetch all categories
 export const fetchCategories = async () => {
   try {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'}/api/categories`);
+    const res = await fetch(`${API_BASE}/api/categories`);
     if (!res.ok) throw new Error("Failed to fetch categories");
     return await res.json();
   } catch (error) {
@@ -214,25 +164,12 @@ export const fetchCategories = async () => {
 };
 
 // Update a single category
-export const updateCategory = async (id: string, data: any) => {
-  try {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'}/api/categories/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data)
-    });
-    if (!res.ok) throw new Error("Failed to update category");
-    return await res.json();
-  } catch (error) {
-    console.error("Error in updateCategory:", error);
-    throw error;
-  }
-};
+export const updateCategory = (id: string, data: any) => send(`/api/admin/categories/${id}`, asJson('PUT', data));
 
 // Seed initial categories
 export const seedCategories = async (categories: any[]) => {
   try {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'}/api/categories/bulk`, {
+    const res = await fetch(`/api/admin/categories/bulk`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ categories })
@@ -246,50 +183,19 @@ export const seedCategories = async (categories: any[]) => {
 };
 
 // Create a new category
-export const createCategory = async (name: string) => {
-  try {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'}/api/categories`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, isVisible: true }) // Defaults to visible
-    });
-    if (!res.ok) {
-      const errorData = await res.json();
-      throw new Error(errorData.message || "Failed to create category");
-    }
-    return await res.json();
-  } catch (error) {
-    console.error("Error in createCategory:", error);
-    throw error;
-  }
-};
+export const createCategory = (name: string, order = 0) => send('/api/admin/categories', asJson('POST', { name, order, isVisible: true }));
 
 // Delete a category
-export const deleteCategory = async (id: string) => {
-  try {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'}/api/categories/${id}`, {
-      method: 'DELETE',
-    });
-    if (!res.ok) throw new Error("Failed to delete category");
-    return await res.json();
-  } catch (error) {
-    console.error("Error in deleteCategory:", error);
-    throw error;
-  }
-};
+export const deleteCategory = (id: string) => send(`/api/admin/categories/${id}`, { method: 'DELETE' });
 
 // Reorder categories (Drag & Drop)
-export const reorderCategories = async (categories: { _id: string, order: number }[]) => {
-  try {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'}/api/categories/reorder/bulk`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ categories })
-    });
-    if (!res.ok) throw new Error("Failed to reorder categories");
-    return await res.json();
-  } catch (error) {
-    console.error("Error in reorderCategories:", error);
-    throw error;
-  }
-};
+export const reorderCategories = (categories: { _id: string; order: number }[]) => send('/api/admin/categories/reorder/bulk', asJson('PUT', { categories }));
+
+// Regions and app settings
+export const saveRegions = (regions: any[]) => send('/api/regions/sync', asJson('POST', { regions }));
+export const saveSettings = (settings: { tickerSpeed: number }) => send('/api/admin/settings', asJson('PUT', settings));
+export async function fetchLive(name: 'regions' | 'settings' | 'categories'): Promise<any> {
+  const res = await fetch(`${API_BASE}/api/${name}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`Failed to load ${name}`);
+  return await res.json();
+}

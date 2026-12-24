@@ -1,82 +1,72 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { createPortal } from "react-dom"; 
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import Link from "next/link";
+import Image from "@/components/ui/SafeImage";
 
+const SEEN_KEY = "fides_popup_ad_seen";
+
+// Slides up once per visit, after half the story has been read. It never takes more than 30% of the screen,
+// never locks scrolling and never dims the page, so the reader can simply keep reading.
 export default function ArticlePopUpAd({ ad }: { ad: any }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [mounted, setMounted] = useState(false); 
-
-  // Safely mount on the client side
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const [open, setOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     if (!ad) return;
-
-    // ⚡ THE FIX: Removed sessionStorage so it fires every time the component loads!
-    // Triggers 2 seconds after the article page opens
-    const timer = setTimeout(() => {
-      setIsOpen(true);
-    }, 2000);
-
-    return () => clearTimeout(timer);
+    try {
+      if (sessionStorage.getItem(SEEN_KEY)) return;
+    } catch {}
+    const body = document.querySelector(".article-body");
+    if (!body) return;
+    const onScroll = () => {
+      const r = body.getBoundingClientRect();
+      if (r.top + r.height / 2 > window.innerHeight * 0.6) return;
+      window.removeEventListener("scroll", onScroll);
+      setOpen(true);
+      try {
+        sessionStorage.setItem(SEEN_KEY, "1");
+      } catch {}
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, [ad]);
 
-  // Lock the background from scrolling when the pop-up is active
+  const close = () => {
+    setLeaving(true);
+    setTimeout(() => setOpen(false), 200);
+  };
+
   useEffect(() => {
-    if (isOpen) document.body.style.overflow = "hidden";
-    else document.body.style.overflow = "unset";
-    return () => { document.body.style.overflow = "unset"; };
-  }, [isOpen]);
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
 
-  // Don't render anything if it's closed, there's no ad, or it hasn't mounted yet
-  if (!isOpen || !ad || !mounted) return null;
-
-  // Safely extract the image URL
+  if (!open || !ad) return null;
   const imageUrl = Array.isArray(ad.media) ? ad.media[0]?.url : ad.media?.url;
 
-  // Package the entire pop-up into a variable
-  const popupContent = (
-    <div className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 sm:p-6 pointer-events-auto">
-      <div className="relative max-w-lg w-full bg-white dark:bg-[#121212] rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-300">
-        
-        {/* Close Button */}
-        <button
-          onClick={() => setIsOpen(false)}
-          className="absolute top-3 right-3 z-10 p-2 bg-black/50 hover:bg-black/80 text-white rounded-full transition-colors"
-        >
-          <X className="w-5 h-5" />
-        </button>
-
-        {/* Ad Content */}
-        <Link 
-          href={ad.externalLink || "#"} 
-          target="_blank" 
-          onClick={() => setIsOpen(false)}
-          className="block group"
-        >
-          <img
-            src={imageUrl}
-            alt={ad.headline || "Advertisement"}
-            className="w-full h-auto object-cover max-h-[50vh] sm:max-h-[60vh]"
-          />
-          <div className="p-4 sm:p-5 text-center bg-gray-50 dark:bg-[#1a1a1a] border-t border-gray-100 dark:border-white/10">
-            <h3 className="font-bold text-base sm:text-lg text-gray-900 dark:text-white group-hover:text-red-600 transition-colors">
-              {ad.headline}
-            </h3>
-            <span className="inline-block mt-3 px-6 py-2 bg-red-600 text-white text-xs sm:text-sm font-bold rounded-full hover:bg-red-700 transition-colors shadow-md">
-              Learn More
-            </span>
-          </div>
-        </Link>
-      </div>
-    </div>
+  return createPortal(
+    <aside
+      aria-label="Advertisement"
+      className={`sheet-in fixed inset-x-4 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-[80] mx-auto flex h-[min(30vh,144px)] max-w-lg overflow-hidden rounded-2xl border border-line bg-tile shadow-float transition duration-200 md:bottom-6 ${leaving ? "translate-y-6 opacity-0" : ""}`}
+    >
+      <a href={ad.externalLink || "#"} target="_blank" rel="noopener noreferrer sponsored" onClick={close} className="flex min-w-0 flex-1">
+        <span className="relative block w-2/5 shrink-0 bg-fill">
+          <Image src={imageUrl} alt="" fill sizes="220px" className="object-cover" />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col items-start justify-center gap-2 p-4 pr-12">
+          <span className="text-xs font-medium text-fg2">Sponsored</span>
+          <span className="line-clamp-2 text-base font-semibold leading-snug text-fg">{ad.headline}</span>
+          <span className="flex h-8 items-center rounded-full bg-brand px-4 text-sm font-semibold text-white">Learn more</span>
+        </span>
+      </a>
+      <button type="button" onClick={close} aria-label="Close advertisement" className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center text-fg2 hover:text-fg">
+        <X className="h-5 w-5" />
+      </button>
+    </aside>,
+    document.body,
   );
-
-  // Teleport the packaged pop-up directly to the document body!
-  return createPortal(popupContent, document.body);
 }

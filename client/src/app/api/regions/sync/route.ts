@@ -28,7 +28,7 @@ export async function POST(request: Request) {
 
     const backendRes = await fetch(`${baseUrl}/api/regions/sync`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: `admin_token=${adminToken.value}` },
       body: JSON.stringify(body),
     });
 

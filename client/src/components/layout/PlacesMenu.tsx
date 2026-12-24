@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { announce } from "@/lib/navigate";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown } from "lucide-react";
 
@@ -9,6 +10,25 @@ export default function PlacesMenu() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isOpen, setIsOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  // Close on Escape or a tap anywhere else
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setIsOpen(false);
+      buttonRef.current?.focus();
+    };
+    const onDown = (e: PointerEvent) => !rootRef.current?.contains(e.target as Node) && setIsOpen(false);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onDown);
+    };
+  }, [isOpen]);
   
   const selectedPlace = searchParams.get("ward") || "All Places";
 
@@ -19,21 +39,25 @@ export default function PlacesMenu() {
     } else {
       params.set("ward", place);
     }
+    announce(`/?${params.toString()}`);
     router.push(`/?${params.toString()}`);
     setIsOpen(false);
   };
 
   return (
-    <div className="relative mb-6">
-      <div className="flex items-center justify-between border-b-[3px] border-[#e3000f] pb-1.5">
-        <h2 className="text-black dark:text-white font-black text-lg tracking-wide uppercase">
+    <div ref={rootRef} className="relative mb-6 max-md:mb-4">
+      <div className="flex items-center justify-between">
+        <h2 className="section-title">
           Local Updates
         </h2>
 
         {/* Inline Selector Button */}
         <button 
+          ref={buttonRef}
+          aria-expanded={isOpen}
+          aria-label={`Choose place (current: ${selectedPlace})`}
           onClick={() => setIsOpen(!isOpen)}
-          className="flex items-center gap-1.5 text-xs font-bold text-gray-600 dark:text-gray-300 hover:text-[#e3000f] transition-colors bg-gray-100 dark:bg-gray-800/50 px-3 py-1.5 rounded-full"
+          className="flex items-center gap-2 text-xs max-md:text-sm font-bold text-fg2 hover:text-accent transition-colors bg-fill px-3 h-8 max-md:h-11 max-md:px-4 max-md:text-sm rounded-full"
         >
           <span className="truncate max-w-[120px]">{selectedPlace}</span>
           <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
@@ -42,14 +66,15 @@ export default function PlacesMenu() {
 
       {/* Dropdown Menu */}
       {isOpen && (
-        <div className="absolute right-0 top-10 z-50 w-48 bg-white dark:bg-[#111] border border-gray-200 dark:border-gray-800 rounded-xl shadow-xl overflow-hidden animate-in fade-in slide-in-from-top-2">
+        <div className="absolute right-0 top-10 max-md:top-12 z-50 w-48 bg-tile border border-line rounded-xl shadow-float overflow-hidden pop-in">
           {PLACES.map((place) => (
             <button
               key={place}
               onClick={() => handleSelect(place)}
-              className={`block w-full text-left px-4 py-3 text-sm hover:bg-gray-50 dark:hover:bg-gray-900 ${
-                selectedPlace === place ? "text-[#e3000f] font-bold" : "text-gray-700 dark:text-gray-300"
-              }`}
+              aria-current={selectedPlace === place || undefined}
+              className={`block w-full text-left px-4 py-3 text-sm hover:bg-fill ${
+ selectedPlace === place ? "text-accent font-bold" : "text-fg"
+ }`}
             >
               {place}
             </button>

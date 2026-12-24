@@ -69,26 +69,26 @@ export default function RegionSelector() {
       {/* TRIGGER BUTTON */}
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-1.5 px-3 py-2 text-sm font-bold text-gray-700 dark:text-gray-200 hover:text-red-600 dark:hover:text-red-500 transition-colors rounded-lg hover:bg-gray-100 dark:hover:bg-white/5"
+        className="flex items-center gap-2 px-3 py-2 text-sm font-bold text-fg hover:text-red-600 dark:hover:text-red-500 transition-colors rounded-xl hover:bg-fill"
       >
         <div className="relative">
           <MapPin className="w-4 h-4" />
-          <span className="absolute -top-1 -right-1 w-2 h-2 bg-red-600 rounded-full border border-white dark:border-[#111]"></span>
+          <span className="absolute -top-1 -right-1 w-2 h-2 bg-brand rounded-full border border-white dark:border-[#111]"></span>
         </div>
-        <span className="hidden sm:block uppercase tracking-wider text-[11px] truncate max-w-[120px]">
+        <span className="hidden sm:block text-xs max-md:text-sm truncate max-w-[120px]">
           {selectedLocation}
         </span>
       </button>
 
       {/* DROPDOWN MENU */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-72 bg-white dark:bg-[#1a1a1a] rounded-2xl shadow-xl border border-gray-100 dark:border-white/10 overflow-hidden z-50 transform origin-top-right transition-all">
+        <div className="absolute right-0 mt-2 w-72 bg-tile rounded-2xl shadow-xl border border-line overflow-hidden z-50 transform origin-top-right transition">
           
-          <div className="p-4 bg-gray-50 dark:bg-[#111] border-b border-gray-100 dark:border-white/10 flex justify-between items-center">
-            <h3 className="text-[10px] font-black uppercase tracking-widest text-gray-400">Select Region</h3>
+          <div className="p-4 bg-page border-b border-line flex justify-between items-center">
+            <h3 className="text-xs max-md:text-sm font-semibold text-fg2">Select Region</h3>
             <button 
               onClick={() => handleSelect("All Regions")}
-              className="text-[10px] font-bold text-red-600 hover:text-red-700 uppercase"
+              className="text-xs max-md:text-sm font-bold text-accent hover:text-red-700 "
             >
               Reset to All
             </button>
@@ -96,12 +96,12 @@ export default function RegionSelector() {
 
           <div className="max-h-[60vh] overflow-y-auto custom-scrollbar">
             {REGION_DATA.map((stateObj) => (
-              <div key={stateObj.state} className="border-b border-gray-50 dark:border-white/5 last:border-0">
+              <div key={stateObj.state} className="border-b border-line last:border-0">
                 
                 {/* STATE HEADER */}
                 <button
                   onClick={() => setExpandedState(expandedState === stateObj.state ? "" : stateObj.state)}
-                  className="w-full flex items-center justify-between p-3 text-sm font-black text-gray-900 dark:text-white hover:bg-gray-50 dark:hover:bg-white/5 transition-colors"
+                  className="w-full flex items-center justify-between p-3 text-sm font-semibold text-fg hover:bg-fill transition-colors"
                 >
                   {stateObj.state}
                   <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${expandedState === stateObj.state ? "rotate-180" : ""}`} />
@@ -109,25 +109,25 @@ export default function RegionSelector() {
 
                 {/* DISTRICTS CONTAINER */}
                 {expandedState === stateObj.state && (
-                  <div className="bg-white dark:bg-[#1a1a1a]">
+                  <div className="bg-tile">
                     {stateObj.districts.map((district) => (
                       <div key={district.name}>
                         
                         {/* DISTRICT HEADER */}
                         <button
                           onClick={() => setExpandedDistrict(expandedDistrict === district.name ? null : district.name)}
-                          className="w-full flex items-center justify-between py-2.5 pl-6 pr-4 text-sm font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 transition-colors"
+                          className="w-full flex items-center justify-between py-3 pl-6 pr-4 text-sm font-bold text-fg hover:bg-fill transition-colors"
                         >
                           <span className="flex items-center gap-2">
-                            <span className="w-1 h-1 bg-red-600 rounded-full"></span>
+                            <span className="w-1 h-1 bg-brand rounded-full"></span>
                             {district.name} District
                           </span>
-                          <ChevronRight className={`w-3.5 h-3.5 text-gray-400 transition-transform duration-200 ${expandedDistrict === district.name ? "rotate-90" : ""}`} />
+                          <ChevronRight className={`w-3.5 h-3.5 text-fg2 transition-transform duration-200 ${expandedDistrict === district.name ? "rotate-90" : ""}`} />
                         </button>
 
                         {/* LOCALS / WARDS LIST */}
                         {expandedDistrict === district.name && (
-                          <div className="py-1 bg-gray-50/50 dark:bg-[#111]/50 border-y border-gray-50 dark:border-white/5">
+                          <div className="py-1 bg-gray-50/50 dark:bg-[#111]/50 border-y border-line ">
                             {district.locals.map((local) => {
                               const isSelected = selectedLocation === local;
                               return (
@@ -135,10 +135,10 @@ export default function RegionSelector() {
                                   key={local}
                                   onClick={() => handleSelect(local)}
                                   className={`w-full flex items-center justify-between py-2 pl-10 pr-4 text-sm transition-colors
-                                    ${isSelected 
-                                      ? "text-red-600 font-bold bg-red-50 dark:bg-red-900/10" 
-                                      : "text-gray-600 dark:text-gray-400 font-medium hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/5"
-                                    }`}
+ ${isSelected 
+ ? "text-accent font-bold bg-red-50 dark:bg-red-900/10" 
+ : "text-fg2 font-medium hover:text-gray-900 dark:hover:text-white hover:bg-fill"
+ }`}
                                 >
                                   {local}
                                   {isSelected && <Check className="w-3.5 h-3.5" />}
